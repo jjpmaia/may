@@ -15,7 +15,17 @@ def init_app(app):
     Flask runs ``after_request`` hooks in reverse registration order, so a
     hook registered earlier runs later and has the final say on a header.
     """
+    import os
+    from app.fork.osm import DEFAULT_OVERPASS_URL
+
     app.jinja_env.globals['ft'] = ft
+    # Overpass server for the nearby-station lookup; override with the
+    # FORK_OVERPASS_URL environment variable to use another mirror.
+    app.config.setdefault('FORK_OVERPASS_URL',
+                          os.environ.get('FORK_OVERPASS_URL') or DEFAULT_OVERPASS_URL)
+
+    _init_quick_fill(app)
+    _init_manifest_shortcuts(app)
 
     @app.after_request
     def allow_same_origin_geolocation(response):
@@ -28,3 +38,73 @@ def init_app(app):
                 'geolocation=()', 'geolocation=(self)'
             )
         return response
+
+
+def _init_quick_fill(app):
+    """Quick fill-up screen: blueprint, permissions and the /fuel/quick swap."""
+    from flask import current_app, request
+
+    from app import csrf
+    from app.fork import quick_fill
+    from app.fork.models import register_cleanup
+    from app.permissions import ENDPOINT_SCOPES
+
+    app.register_blueprint(quick_fill.bp)
+    # Offline-queued fill-ups outlive the CSRF token; the endpoint checks
+    # Origin and requires a JSON body instead (see quick_fill._same_origin).
+    csrf.exempt(quick_fill.api_fill_up)
+    # Writes under the fork blueprint count as fuel writes for role checks;
+    # unmapped endpoints would otherwise be refused for restricted roles.
+    ENDPOINT_SCOPES['fork.api_fill_up'] = 'fuel'
+
+    register_cleanup()
+
+    # Every "Quick Fuel Entry" link upstream points at fuel.quick. Serve the
+    # new screen for GET; POSTs (and ?legacy=1) still reach upstream's view.
+    upstream_quick = app.view_functions.get('fuel.quick')
+    if upstream_quick is None:
+        return
+
+    def quick_entry(*args, **kwargs):
+        if (request.method == 'GET' and not request.args.get('legacy')
+                and current_app.config.get('FORK_QUICK_FILL', True)):
+            return quick_fill.quick_fill()
+        return upstream_quick(*args, **kwargs)
+
+    quick_entry.__name__ = upstream_quick.__name__
+    app.view_functions['fuel.quick'] = quick_entry
+
+
+def _init_manifest_shortcuts(app):
+    """Add app-icon shortcuts to the PWA manifest, in the user's language.
+
+    Serves upstream's static manifest with a ``shortcuts`` list appended,
+    instead of editing the static file (which would conflict on merges).
+    """
+    import json
+    import os
+
+    from flask import Response, request, url_for
+
+    path = os.path.join(app.static_folder, 'manifest.json')
+
+    @app.before_request
+    def manifest_with_shortcuts():
+        if request.path != '/static/manifest.json':
+            return None
+        try:
+            with open(path, encoding='utf-8') as fh:
+                manifest = json.load(fh)
+        except (OSError, ValueError):
+            return None  # fall back to the plain static file
+        icon = [{'src': '/static/icons/icon-96x96.png', 'sizes': '96x96', 'type': 'image/png'}]
+        manifest['shortcuts'] = [
+            {'name': ft('Quick fill-up'), 'short_name': ft('Quick fill-up'),
+             'url': url_for('fuel.quick'), 'icons': icon},
+            {'name': ft('Classic fill-up'), 'short_name': ft('Classic fill-up'),
+             'url': url_for('fuel.new'), 'icons': icon},
+        ]
+        resp = Response(json.dumps(manifest, ensure_ascii=False, indent=2),
+                        mimetype='application/manifest+json')
+        resp.headers['Cache-Control'] = 'no-cache'
+        return resp

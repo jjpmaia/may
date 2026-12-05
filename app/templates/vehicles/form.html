@@ -55,6 +55,9 @@
                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ _('Override the odometer unit for this vehicle. Useful when you have vehicles with different odometer units.') }}</p>
                 </div>
 
+                {# Fork: vehicle currency #}
+                {% include 'fork/vehicle_currency.html' %}
+
                 <div>
                     <label for="fuel_type" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ _('Fuel Type') }}</label>
                     <select name="fuel_type" id="fuel_type"

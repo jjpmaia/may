@@ -58,12 +58,12 @@
     {# Step 3 — price per unit OR total #}
     <section data-step="price" class="hidden space-y-4">
         <label for="qf-price" class="block text-2xl font-semibold text-gray-900 dark:text-white">
-            {{ ft('Price per %(unit)s', unit=boot.volumeLabel) }} ({{ boot.currencySymbol }})
+            {{ ft('Price per %(unit)s', unit=boot.volumeLabel) }} (<span class="qf-cur">{{ boot.currencySymbol }}</span>)
         </label>
         <input id="qf-price" type="text" inputmode="decimal" autocomplete="off" class="{{ big_input }}">
         <p class="text-center text-lg text-gray-500 dark:text-gray-400">{{ ft('or') }}</p>
         <label for="qf-total" class="block text-2xl font-semibold text-gray-900 dark:text-white">
-            {{ ft('Total') }} ({{ boot.currencySymbol }})
+            {{ ft('Total') }} (<span class="qf-cur">{{ boot.currencySymbol }}</span>)
         </label>
         <input id="qf-total" type="text" inputmode="decimal" autocomplete="off" class="{{ big_input }}">
         <p id="qf-price-hint" class="text-lg text-gray-600 dark:text-gray-400 text-center"></p>

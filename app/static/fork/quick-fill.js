@@ -116,6 +116,8 @@
   /* -------------------------------------------------------------- vehicle */
   function selectVehicle(v) {
     state.vehicle = v;
+    if (v.currency_symbol) BOOT.currencySymbol = v.currency_symbol;
+    $all('.qf-cur').forEach(function (el) { el.textContent = BOOT.currencySymbol; });
     try { localStorage.setItem(LAST_VEHICLE_KEY, String(v.id)); } catch (e) { /* private mode */ }
     $all('.qf-vehicle-name').forEach(function (el) {
       el.textContent = v.name + (v.reg ? ' · ' + v.reg : '');

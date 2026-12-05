@@ -65,6 +65,9 @@
                     </p>
                 </div>
 
+                {# Fork: currency / volume unit as entered #}
+                {% with fm = fork_money_form('fuel', log, vehicles, selected_vehicle_id) %}{% include 'fork/money_fields.html' %}{% endwith %}
+
                 <div>
                     <label for="volume" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ _('Volume') }} ({{ current_user.volume_unit }})</label>
                     <input type="number" name="volume" id="volume" step="0.001"

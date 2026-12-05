@@ -19,6 +19,7 @@ from flask_login import current_user, login_required
 from app import db
 from app.fork.i18n import ft
 from app.fork.models import ensure_tables, fill_up_location
+from app.fork.money import currency_of
 from app.fork.osm import haversine_m, nearby_fuel_stations
 from app.models import (FuelLog, FuelPriceHistory, FuelStation,
                         get_currency_symbol)
@@ -156,6 +157,7 @@ def quick_fill():
             'last_odometer': v.get_last_odometer(),
             'odometer_unit': v.get_reading_unit(),
             'last_price': get_last_fuel_price(v, current_user.id),
+            'currency_symbol': get_currency_symbol(currency_of(v)),
         })
 
     stations = [_station_dict(s) for s in FuelStation.query.filter(

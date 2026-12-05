@@ -34,3 +34,19 @@ Alembic migrations.
 | Change | Status | Offered upstream |
 |---|---|---|
 | Own image workflow (`joao.yml`) | done | no (fork-only) |
+| Station location: map picker, paste coords/map links, "use my location", stations map, server-side validation | done | planned |
+| Geolocation allowed on own origin (`Permissions-Policy: geolocation=(self)`) | done | planned |
+
+## Where fork code lives
+
+- `app/fork/` — package with the single hook `init_app(app)`, called once from
+  `app/__init__.py`. Fork strings are translated in `app/fork/i18n.py` (not in
+  upstream's `.po` files, which upstream regenerates wholesale).
+- `app/templates/fork/`, `app/static/fork/` — fork templates and scripts,
+  pulled into upstream templates with one-line `{% include %}`s.
+- `app/static/vendor/leaflet/` — Leaflet 1.9.4 (BSD-2-Clause), vendored.
+- `tests/test_fork_*.py` — fork tests; they run with the upstream suite.
+
+Upstream files touched (keep these edits small): `app/__init__.py` (hook call),
+`app/routes/stations.py` (coordinate validation), `app/templates/stations/form.html`
+and `index.html` (includes).

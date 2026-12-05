@@ -13,7 +13,7 @@ João's own changes on top.
 
 `.github/workflows/joao.yml` tests every pull request into `joao` and, on push
 to `joao`, publishes `ghcr.io/jjpmaia/may:joao` (also tagged `latest` and
-`joao-<sha>`). Upstream's `docker.yml` is left untouched so that it never
+`joao-<sha>`), amd64 only (the server is a DS923+). Upstream's `docker.yml` is left untouched so that it never
 conflicts on merge.
 
 ## Updating from upstream

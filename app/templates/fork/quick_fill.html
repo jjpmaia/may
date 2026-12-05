@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{# Fork (jjpmaia/may): quick fill-up screen. Logic in static/fork/quick-fill.js #}
+{% block title %}{{ ft('Quick fill-up') }}{% endblock %}
+
+{% set btn_primary = 'w-full py-5 rounded-xl text-2xl font-semibold text-white bg-primary-600 hover:bg-primary-700 active:bg-primary-800 disabled:opacity-40 disabled:cursor-not-allowed' %}
+{% set btn_secondary = 'w-full py-4 rounded-xl text-xl font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600' %}
+{% set big_input = 'block w-full text-center text-5xl font-semibold tracking-wide py-4 rounded-xl border-2 border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white focus:border-primary-500 focus:ring-primary-500' %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+
+<div id="qf" class="max-w-md mx-auto pb-8 select-none">
+    {# Header: title, step dots, GPS state, offline queue #}
+    <div class="flex items-center justify-between mb-3">
+        <h1 class="text-xl font-bold text-gray-900 dark:text-white">{{ ft('Quick fill-up') }}</h1>
+        <a href="{{ boot.urls.classic }}" class="text-sm font-medium text-primary-600 dark:text-primary-400">{{ ft('Classic fill-up') }} →</a>
+    </div>
+    <div class="flex items-center justify-between mb-5 text-sm">
+        <div id="qf-dots" class="flex gap-2" aria-hidden="true"></div>
+        <span id="qf-gps" class="text-gray-500 dark:text-gray-400">📍 {{ ft('GPS…') }}</span>
+    </div>
+    <div id="qf-queue" class="hidden mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-200 text-sm"></div>
+    <div id="qf-error" class="hidden mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-base" role="alert"></div>
+
+    {# Step 0 — vehicle (only shown with more than one active vehicle) #}
+    <section data-step="vehicle" class="hidden space-y-3">
+        <h2 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ ft('Which vehicle?') }}</h2>
+        <div id="qf-vehicles" class="space-y-3"></div>
+    </section>
+
+    {# Step 1 — odometer #}
+    <section data-step="odometer" class="hidden space-y-4">
+        <p class="qf-vehicle-name text-sm text-gray-500 dark:text-gray-400"></p>
+        <label for="qf-odometer" class="block text-2xl font-semibold text-gray-900 dark:text-white">
+            {{ ft('Odometer') }} (<span class="qf-odo-unit"></span>)
+        </label>
+        <input id="qf-odometer" type="text" inputmode="decimal" autocomplete="off" class="{{ big_input }}">
+        <p id="qf-odo-hint" class="text-lg text-gray-600 dark:text-gray-400 text-center"></p>
+        <button type="button" data-next class="{{ btn_primary }}">{{ ft('Next') }}</button>
+    </section>
+
+    {# Step 2 — volume + full tank #}
+    <section data-step="volume" class="hidden space-y-4">
+        <label for="qf-volume" class="block text-2xl font-semibold text-gray-900 dark:text-white">
+            {{ ft('Volume') }} ({{ boot.volumeLabel }})
+        </label>
+        <input id="qf-volume" type="text" inputmode="decimal" autocomplete="off" class="{{ big_input }}">
+        <label class="flex items-center justify-center gap-4 py-4 rounded-xl border-2 border-gray-300 dark:border-gray-600 text-2xl font-medium text-gray-900 dark:text-white cursor-pointer">
+            <input id="qf-full" type="checkbox" checked class="h-8 w-8 rounded text-primary-600 focus:ring-primary-500">
+            {{ ft('Full tank') }}
+        </label>
+        <div class="grid grid-cols-3 gap-3">
+            <button type="button" data-back class="{{ btn_secondary }}">←</button>
+            <button type="button" data-next class="col-span-2 {{ btn_primary }}">{{ ft('Next') }}</button>
+        </div>
+    </section>
+
+    {# Step 3 — price per unit OR total #}
+    <section data-step="price" class="hidden space-y-4">
+        <label for="qf-price" class="block text-2xl font-semibold text-gray-900 dark:text-white">
+            {{ ft('Price per %(unit)s', unit=boot.volumeLabel) }} ({{ boot.currencySymbol }})
+        </label>
+        <input id="qf-price" type="text" inputmode="decimal" autocomplete="off" class="{{ big_input }}">
+        <p class="text-center text-lg text-gray-500 dark:text-gray-400">{{ ft('or') }}</p>
+        <label for="qf-total" class="block text-2xl font-semibold text-gray-900 dark:text-white">
+            {{ ft('Total') }} ({{ boot.currencySymbol }})
+        </label>
+        <input id="qf-total" type="text" inputmode="decimal" autocomplete="off" class="{{ big_input }}">
+        <p id="qf-price-hint" class="text-lg text-gray-600 dark:text-gray-400 text-center"></p>
+        <div class="grid grid-cols-3 gap-3">
+            <button type="button" data-back class="{{ btn_secondary }}">←</button>
+            <button type="button" data-next class="col-span-2 {{ btn_primary }}">{{ ft('Next') }}</button>
+        </div>
+    </section>
+
+    {# Step 4 — location and station, then save #}
+    <section data-step="location" class="hidden space-y-4">
+        <h2 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ ft('Confirm location') }}</h2>
+        <div id="qf-summary" class="grid grid-cols-3 gap-2 text-center"></div>
+        <div id="qf-map" class="w-full h-56 rounded-xl border border-gray-300 dark:border-gray-600 z-0"></div>
+        <p id="qf-loc-status" class="text-base text-gray-600 dark:text-gray-400"></p>
+        <div id="qf-stations" class="space-y-2" role="radiogroup" aria-label="{{ ft('Station') }}"></div>
+        <div id="qf-other" class="hidden">
+            <input id="qf-other-name" type="text" autocomplete="off" placeholder="{{ ft('Station name') }}"
+                   class="block w-full text-xl py-3 px-4 rounded-xl border-2 border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+            <button type="button" data-back class="{{ btn_secondary }}">←</button>
+            <button type="button" id="qf-save" class="col-span-2 {{ btn_primary }}">{{ ft('Save') }}</button>
+        </div>
+    </section>
+
+    {# Done #}
+    <section data-step="done" class="hidden space-y-5 text-center py-6">
+        <div class="text-6xl" aria-hidden="true">✅</div>
+        <h2 id="qf-done-title" class="text-2xl font-semibold text-gray-900 dark:text-white"></h2>
+        <p id="qf-done-text" class="text-lg text-gray-600 dark:text-gray-400"></p>
+        <a id="qf-done-vehicle" href="#" class="block {{ btn_primary }}">{{ ft('View vehicle') }}</a>
+        <button type="button" id="qf-again" class="{{ btn_secondary }}">{{ ft('New fill-up') }}</button>
+    </section>
+</div>
+
+<script type="application/json" id="qf-boot">{{ boot | tojson }}</script>
+<script type="application/json" id="qf-i18n">{{ {
+    'step': ft('Step %(n)s of %(total)s', n='__N__', total='__T__'),
+    'last': ft('Last: %(value)s', value='__V__'),
+    'odoTooLow': ft('Must be higher than the last reading (%(value)s).', value='__V__'),
+    'odoJump': ft('That is %(value)s more than last time. Check it is right.', value='__V__'),
+    'computedTotal': ft('Total: %(value)s', value='__V__'),
+    'computedPrice': ft('Price: %(value)s', value='__V__'),
+    'lastPrice': ft('Last price: %(value)s', value='__V__'),
+    'gpsWaiting': ft('GPS…'),
+    'gpsAccuracy': ft('GPS ±%(m)s m', m='__M__'),
+    'gpsOff': ft('No GPS'),
+    'gpsDenied': ft('Location permission denied. The fill-up can still be saved without it.'),
+    'locNone': ft('No location yet. You can save without it.'),
+    'locFound': ft('Location: ±%(m)s m', m='__M__'),
+    'searching': ft('Looking for stations nearby…'),
+    'osmUnavailable': ft('Could not search OpenStreetMap. Pick a saved station or type a name.'),
+    'osmNothing': ft('No stations found nearby.'),
+    'saved': ft('Saved'),
+    'fromOsm': ft('OpenStreetMap'),
+    'otherStation': ft('Other (type a name)'),
+    'noStation': ft('No station'),
+    'saving': ft('Saving…'),
+    'done': ft('Fill-up saved'),
+    'doneStation': ft('At %(name)s', name='__S__'),
+    'queuedTitle': ft('Saved on this phone'),
+    'queuedText': ft('No connection. It will be sent automatically when you are back online.'),
+    'queuedAuthText': ft('Your session has expired. Sign in again and it will be sent.'),
+    'queueCount': ft('%(n)s fill-up(s) waiting to be sent.', n='__N__'),
+    'queueFailed': ft('A queued fill-up was refused: %(error)s', error='__E__'),
+    'queueSentOne': ft('Queued fill-up sent.'),
+    'sendNow': ft('Send now'),
+    'discard': ft('Discard'),
+    'km': ft('km'),
+    'full': ft('Full'),
+    'partial': ft('Partial'),
+} | tojson }}</script>
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script src="{{ url_for('static', filename='fork/quick-fill.js') }}"></script>
+{% endblock %}

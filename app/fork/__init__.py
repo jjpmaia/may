@@ -19,6 +19,17 @@ def init_app(app):
     from app.fork.osm import DEFAULT_OVERPASS_URL
 
     app.jinja_env.globals['ft'] = ft
+
+    # Create the fork tables at the start of a request, while the session
+    # holds no pending changes, rather than in the middle of one.
+    from app.fork.models import ensure_tables
+
+    @app.before_request
+    def _fork_tables():
+        try:
+            ensure_tables()
+        except Exception:  # never block a request over this; retried next time
+            app.logger.exception('Could not create fork tables')
     # Overpass server for the nearby-station lookup; override with the
     # FORK_OVERPASS_URL environment variable to use another mirror.
     app.config.setdefault('FORK_OVERPASS_URL',
@@ -30,6 +41,9 @@ def init_app(app):
     _init_quick_fill(app)
     _init_manifest_shortcuts(app)
     _init_money(app)
+
+    from app.fork import dashboard
+    dashboard.init_app(app)
 
     @app.after_request
     def allow_same_origin_geolocation(response):

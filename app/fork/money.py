@@ -139,6 +139,53 @@ def get_rate(day, base, quote):
     return rate
 
 
+def prefetch_rates(base, quote, days):
+    """Fill the rate cache for many days with one Frankfurter time-series call.
+
+    ``days`` is an iterable of dates. Days already cached are skipped; days
+    without an ECB fixing (weekends, holidays) take the latest earlier one.
+    Today and later are not cached (see ``get_rate``). Returns nothing; on
+    failure the cache is simply left as it was.
+    """
+    base, quote = base.upper(), quote.upper()
+    if base == quote or base not in ECB_CURRENCIES or quote not in ECB_CURRENCIES:
+        return
+    today = date_cls.today()
+    wanted = sorted({d for d in days if d and d < today})
+    if not wanted:
+        return
+    ensure_tables()
+    have = {r.day for r in db.session.execute(fx_rate.select().where(
+        fx_rate.c.base == base, fx_rate.c.quote == quote,
+        fx_rate.c.day >= wanted[0], fx_rate.c.day <= wanted[-1])).all()}
+    missing = [d for d in wanted if d not in have]
+    if not missing:
+        return
+
+    from datetime import timedelta
+    start = missing[0] - timedelta(days=7)  # so a Monday finds the Friday
+    url = current_app.config.get('FORK_FX_URL', FRANKFURTER_URL)
+    try:
+        resp = requests.get(f'{url}/{start.isoformat()}..{missing[-1].isoformat()}',
+                            params={'base': base, 'symbols': quote}, timeout=15)
+        resp.raise_for_status()
+        series = {datetime.strptime(k, '%Y-%m-%d').date(): float(v[quote])
+                  for k, v in resp.json().get('rates', {}).items()}
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        log.warning('Rate series %s→%s unavailable: %s', base, quote, e)
+        return
+    fixings = sorted(series)
+    rows = []
+    for d in missing:
+        earlier = [f for f in fixings if f <= d]
+        if earlier:
+            rows.append({'day': d, 'base': base, 'quote': quote,
+                         'rate': series[earlier[-1]], 'rate_day': earlier[-1]})
+    if rows:
+        db.session.execute(fx_rate.insert(), rows)
+        db.session.commit()
+
+
 @bp.route('/api/fx')
 @login_required
 def api_fx():

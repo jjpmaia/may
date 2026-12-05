@@ -1,0 +1,22 @@
+{# Fork (jjpmaia/may): which vehicles the dashboard covers, and currency note. #}
+{% set fd = fork_dashboard if fork_dashboard is defined else {'scope': 'all', 'converted_from': [], 'unconverted': 0, 'home': current_user.currency} %}
+<div class="mt-4 flex flex-wrap items-center gap-3">
+    <div class="inline-flex rounded-md shadow-sm" role="group" aria-label="{{ ft('Vehicles shown') }}">
+        {% for value, label in [('active', ft('Active vehicles')), ('all', ft('All vehicles'))] %}
+        <a href="{{ url_for('main.dashboard', vehicles=value) }}"
+           class="px-3 py-1.5 text-sm font-medium border border-gray-300 dark:border-gray-600 {{ 'rounded-l-md' if loop.first else 'rounded-r-md -ml-px' }}
+                  {{ 'bg-primary-600 text-white border-primary-600' if fd.scope == value else 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700' }}"
+           {% if fd.scope == value %}aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+    </div>
+    {% if fd.converted_from %}
+    <p class="text-xs text-gray-500 dark:text-gray-400">
+        {{ ft('Includes amounts converted from %(currencies)s to %(home)s at the ECB rate of each date.', currencies=fd.converted_from|join(', '), home=fd.home) }}
+    </p>
+    {% endif %}
+    {% if fd.unconverted %}
+    <p class="text-xs text-amber-700 dark:text-amber-400">
+        {{ ft('%(n)s amount(s) could not be converted (no exchange rate) and are added unconverted.', n=fd.unconverted) }}
+    </p>
+    {% endif %}
+</div>

@@ -83,9 +83,8 @@
                 <label for="is_favorite" class="ml-2 text-sm text-gray-700 dark:text-gray-300">{{ _('Mark as favorite') }}</label>
             </div>
 
-            <!-- Hidden coordinates fields (could be populated via geolocation) -->
-            <input type="hidden" name="latitude" id="latitude" value="{{ station.latitude if station and station.latitude else '' }}">
-            <input type="hidden" name="longitude" id="longitude" value="{{ station.longitude if station and station.longitude else '' }}">
+            {# Fork: map picker replaces the hidden coordinate fields #}
+            {% include 'fork/station_location.html' %}
 
             <div class="flex justify-between pt-4 border-t border-gray-200 dark:border-gray-700">
                 {% if station %}

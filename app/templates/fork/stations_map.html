@@ -1,0 +1,68 @@
+{# Fork: map of all stations with coordinates, shown above the station list. #}
+{% set located = stations | selectattr('latitude', 'ne', none) | selectattr('longitude', 'ne', none) | list %}
+{% if located %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<div class="mb-6 bg-white dark:bg-gray-800 shadow rounded-lg overflow-hidden">
+    <div id="stations-map" class="w-full h-80 z-0"></div>
+    {% set missing = stations | length - located | length %}
+    {% if missing %}
+    <p class="px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-t border-gray-200 dark:border-gray-700">
+        {{ ft('%(n)s of %(total)s stations have no location yet.', n=missing, total=stations|length) }}
+    </p>
+    {% endif %}
+</div>
+<script type="application/json" id="stations-map-points">
+[{% for s in located %}{{ {
+    'id': s.id,
+    'name': s.name,
+    'brand': s.brand or '',
+    'address': s.address or s.city or '',
+    'lat': s.latitude,
+    'lon': s.longitude,
+    'fav': s.is_favorite,
+    'edit': url_for('stations.edit', station_id=s.id) if can_write('stations') else ''
+} | tojson }}{% if not loop.last %},{% endif %}{% endfor %}]
+</script>
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>
+(function () {
+  if (typeof L === 'undefined') return;
+  var points = JSON.parse(document.getElementById('stations-map-points').textContent);
+  var map = L.map('stations-map', { scrollWheelZoom: false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  var bounds = [];
+  points.forEach(function (p) {
+    var m = L.circleMarker([p.lat, p.lon], {
+      radius: p.fav ? 9 : 7,
+      color: p.fav ? '#b45309' : '#1d4ed8',
+      fillColor: p.fav ? '#fbbf24' : '#3b82f6',
+      fillOpacity: 0.9,
+      weight: 2
+    }).addTo(map);
+    var html = '<strong>' + esc(p.name) + '</strong>' +
+      (p.fav ? ' <span title="{{ ft('Favourite') }}">★</span>' : '') +
+      (p.brand ? '<br>' + esc(p.brand) : '') +
+      (p.address ? '<br><span style="color:#6b7280">' + esc(p.address) + '</span>' : '') +
+      '<br><a href="https://www.google.com/maps/search/?api=1&query=' + p.lat + ',' + p.lon +
+      '" target="_blank" rel="noopener">{{ ft('Open in Google Maps') }}</a>' +
+      (p.edit ? ' · <a href="' + esc(p.edit) + '">{{ ft('Edit') }}</a>' : '');
+    m.bindPopup(html);
+    bounds.push([p.lat, p.lon]);
+  });
+
+  if (bounds.length === 1) map.setView(bounds[0], 15);
+  else map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+  setTimeout(function () { map.invalidateSize(); }, 200);
+})();
+</script>
+{% endif %}

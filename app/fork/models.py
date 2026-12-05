@@ -12,8 +12,8 @@ existing fork table needs a hand-written ``ALTER TABLE`` in ``ensure_tables``.
 
 import threading
 
-from sqlalchemy import (Column, DateTime, Float, Integer, MetaData, String,
-                        Table, event, inspect)
+from sqlalchemy import (Column, Date, DateTime, Float, Integer, MetaData,
+                        String, Table, event, inspect)
 
 from app import db
 
@@ -59,16 +59,69 @@ def ensure_tables():
 
 
 def register_cleanup():
-    """Delete a fill-up's location when its fuel log is deleted.
+    """Delete fork rows when the upstream row they belong to is deleted.
 
-    There is no database-level foreign key (see the table definition), so
-    this listener is what keeps the table free of orphans.
+    There are no database-level foreign keys (see above), so these listeners
+    are what keep the fork tables free of orphans.
     """
-    from app.models import FuelLog
+    from app.models import Expense, FuelLog, Vehicle
+
+    def _delete(connection, table, *conditions):
+        if inspect(connection).has_table(table.name):
+            connection.execute(table.delete().where(*conditions))
 
     @event.listens_for(FuelLog, 'after_delete')
-    def _delete_location(mapper, connection, target):
-        if inspect(connection).has_table(fill_up_location.name):
-            connection.execute(
-                fill_up_location.delete().where(
-                    fill_up_location.c.fuel_log_id == target.id))
+    def _fuel_deleted(mapper, connection, target):
+        _delete(connection, fill_up_location, fill_up_location.c.fuel_log_id == target.id)
+        _delete(connection, entry_money, entry_money.c.kind == 'fuel',
+                entry_money.c.record_id == target.id)
+
+    @event.listens_for(Expense, 'after_delete')
+    def _expense_deleted(mapper, connection, target):
+        _delete(connection, entry_money, entry_money.c.kind == 'expense',
+                entry_money.c.record_id == target.id)
+
+    @event.listens_for(Vehicle, 'after_delete')
+    def _vehicle_deleted(mapper, connection, target):
+        _delete(connection, vehicle_currency, vehicle_currency.c.vehicle_id == target.id)
+
+
+# Each vehicle's own currency (the "official" currency of its costs). A
+# vehicle without a row uses its owner's currency.
+vehicle_currency = Table(
+    'fork_vehicle_currency', metadata,
+    Column('vehicle_id', Integer, primary_key=True, autoincrement=False),
+    Column('currency', String(3), nullable=False),
+)
+
+# A fuel log or expense as the user typed it, when it was entered in another
+# currency and/or volume unit. The upstream row holds the converted values
+# (vehicle currency, user's volume unit), so all upstream statistics stay
+# correct; this row keeps the original for display and editing.
+entry_money = Table(
+    'fork_entry_money', metadata,
+    Column('kind', String(10), primary_key=True),       # 'fuel' or 'expense'
+    Column('record_id', Integer, primary_key=True, autoincrement=False),
+    Column('currency', String(3), nullable=False),      # as entered
+    Column('base_currency', String(3), nullable=False), # vehicle currency at the time
+    Column('rate', Float, nullable=False),              # base per 1 entered unit
+    Column('rate_date', Date),
+    Column('rate_source', String(10)),                  # 'ecb', 'manual', 'same'
+    Column('volume_unit', String(10)),                  # fuel only: L, gal, us_gal
+    Column('volume', Float),
+    Column('price_per_unit', Float),
+    Column('discount_per_unit', Float),
+    Column('total', Float),                             # fuel total / expense cost
+    Column('sales_tax', Float),
+)
+
+# Daily ECB reference rates fetched from Frankfurter, cached forever (past
+# reference rates never change).
+fx_rate = Table(
+    'fork_fx_rate', metadata,
+    Column('day', Date, primary_key=True),
+    Column('base', String(3), primary_key=True),
+    Column('quote', String(3), primary_key=True),
+    Column('rate', Float, nullable=False),
+    Column('rate_day', Date),   # the ECB business day the rate is from
+)

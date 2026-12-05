@@ -1,0 +1,12 @@
+{# Fork (jjpmaia/may): the currency this vehicle's costs are kept in. #}
+{% set _cur = fork_currency_of(vehicle) if vehicle else (current_user.currency or 'EUR') %}
+<div>
+    <label for="fork_currency" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Currency') }}</label>
+    <select name="fork_currency" id="fork_currency"
+            class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500">
+        {% for code in fork_currency_choices(_cur, current_user.currency) %}
+        <option value="{{ code }}" {% if code == _cur %}selected{% endif %}>{{ code }}{% if code == current_user.currency %} ({{ ft('account default') }}){% endif %}</option>
+        {% endfor %}
+    </select>
+    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ft('Costs of this vehicle are kept in this currency. Amounts paid in another currency are converted at the exchange rate of the day.') }}</p>
+</div>

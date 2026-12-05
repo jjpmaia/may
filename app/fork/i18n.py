@@ -119,6 +119,29 @@ TRANSLATIONS = {
         'Invalid date.': 'Data inválida.',
         'Invalid location.': 'Localização inválida.',
         'Invalid station.': 'Posto inválido.',
+
+        # Currency / volume unit per entry
+        'Paid in': 'Pago em',
+        'Volume unit': 'Unidade de volume',
+        'Exchange rate': 'Taxa de câmbio',
+        'Currency': 'Moeda',
+        'account default': 'predefinida da conta',
+        'Costs of this vehicle are kept in this currency. Amounts paid in another currency are converted at the exchange rate of the day.':
+            'Os custos deste veículo ficam nesta moeda. Valores pagos noutra moeda são convertidos à taxa de câmbio do dia.',
+        '(1 %(base)s = ? %(quote)s)': '(1 %(base)s = ? %(quote)s)',
+        'ECB rate on %(date)s: 1 %(base)s = %(rate)s %(quote)s. Leave the box empty to use it, or type another rate.':
+            'Taxa do BCE em %(date)s: 1 %(base)s = %(rate)s %(quote)s. Deixa a caixa vazia para a usar, ou escreve outra taxa.',
+        'No ECB rate for %(base)s→%(quote)s. Type the rate.':
+            'Não há taxa do BCE para %(base)s→%(quote)s. Escreve a taxa.',
+        'Getting the exchange rate…': 'A obter a taxa de câmbio…',
+        "Saved in %(currency)s, the vehicle's currency.":
+            'Guardado em %(currency)s, a moeda do veículo.',
+        'Saved converted to %(unit)s.': 'Guardado convertido para %(unit)s.',
+        'The exchange rate must be a positive number.':
+            'A taxa de câmbio tem de ser um número positivo.',
+        'Could not get the %(base)s→%(quote)s exchange rate. Enter it by hand.':
+            'Não foi possível obter a taxa de câmbio %(base)s→%(quote)s. Escreve-a à mão.',
+        'Entered as %(amount)s; rate %(rate)s': 'Introduzido como %(amount)s; taxa %(rate)s',
     },
 }
 

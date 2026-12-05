@@ -1,0 +1,51 @@
+{# Fork (jjpmaia/may): currency / volume unit as entered, for the fuel and
+   expense forms. Usage: {% with fm = fork_money_form('fuel', log, vehicles, selected_vehicle_id) %}{% include 'fork/money_fields.html' %}{% endwith %} #}
+<div id="fork-money" class="sm:col-span-2 rounded-md border border-dashed border-gray-300 dark:border-gray-600 p-4"
+     data-kind="{{ fm.kind }}">
+    <div class="grid grid-cols-1 gap-4 {{ 'sm:grid-cols-3' if fm.kind == 'fuel' else 'sm:grid-cols-2' }}">
+        <div>
+            <label for="fork_currency" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Paid in') }}</label>
+            <select name="fork_currency" id="fork_currency"
+                    class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+                {% for code in fm.currencies %}
+                <option value="{{ code }}" {% if code == fm.default_currency %}selected{% endif %}>{{ code }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% if fm.kind == 'fuel' %}
+        <div>
+            <label for="fork_volume_unit" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Volume unit') }}</label>
+            <select name="fork_volume_unit" id="fork_volume_unit"
+                    class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+                {% for code, label in fm.unit_labels.items() %}
+                <option value="{{ code }}" {% if code == fm.user_unit %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <div id="fork_rate_box" class="hidden">
+            <label for="fork_rate" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                {{ ft('Exchange rate') }} <span id="fork_rate_pair" class="font-normal text-gray-500"></span>
+            </label>
+            <input type="text" inputmode="decimal" name="fork_rate" id="fork_rate" autocomplete="off"
+                   class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+        </div>
+    </div>
+    <p id="fork_money_hint" class="mt-2 text-xs text-gray-500 dark:text-gray-400"></p>
+</div>
+<script type="application/json" id="fork-money-data">{{ fm | tojson }}</script>
+<script type="application/json" id="fork-money-i18n">{{ {
+    'volume': _('Volume'),
+    'pricePer': _('Price per'),
+    'discountPer': _('Discount per'),
+    'totalCost': _('Total Cost'),
+    'salesTax': _('Sales Tax'),
+    'cost': _('Cost'),
+    'ratePair': ft('(1 %(base)s = ? %(quote)s)', base='__F__', quote='__T__'),
+    'rateAuto': ft('ECB rate on %(date)s: 1 %(base)s = %(rate)s %(quote)s. Leave the box empty to use it, or type another rate.', date='__D__', base='__F__', quote='__T__', rate='__R__'),
+    'rateNone': ft('No ECB rate for %(base)s→%(quote)s. Type the rate.', base='__F__', quote='__T__'),
+    'rateLoading': ft('Getting the exchange rate…'),
+    'saved': ft('Saved in %(currency)s, the vehicle\'s currency.', currency='__C__'),
+    'unitOnly': ft('Saved converted to %(unit)s.', unit='__U__'),
+} | tojson }}</script>
+<script src="{{ url_for('static', filename='fork/money-form.js') }}"></script>

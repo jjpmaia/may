@@ -23,9 +23,13 @@ def init_app(app):
     # FORK_OVERPASS_URL environment variable to use another mirror.
     app.config.setdefault('FORK_OVERPASS_URL',
                           os.environ.get('FORK_OVERPASS_URL') or DEFAULT_OVERPASS_URL)
+    # Exchange-rate API (Frankfurter, ECB rates); FORK_FX_URL overrides it.
+    if os.environ.get('FORK_FX_URL'):
+        app.config.setdefault('FORK_FX_URL', os.environ['FORK_FX_URL'])
 
     _init_quick_fill(app)
     _init_manifest_shortcuts(app)
+    _init_money(app)
 
     @app.after_request
     def allow_same_origin_geolocation(response):
@@ -108,3 +112,21 @@ def _init_manifest_shortcuts(app):
                         mimetype='application/manifest+json')
         resp.headers['Cache-Control'] = 'no-cache'
         return resp
+
+
+def _init_money(app):
+    """Per-entry currency / volume unit and per-vehicle currency."""
+    from app.fork import money
+
+    app.register_blueprint(money.bp)
+    money.register_entry_listeners()
+    app.before_request(money.convert_entry_form)
+    app.before_request(money.capture_vehicle_currency)
+    app.before_request(money.label_vehicle_page)
+    app.after_request(money.save_vehicle_currency)
+    app.jinja_env.globals.update(
+        fork_currency_of=money.currency_of,
+        fork_entry_note=money.entry_note,
+        fork_money_form=money.form_context,
+        fork_currency_choices=money.currency_choices,
+    )

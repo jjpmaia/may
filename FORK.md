@@ -37,6 +37,7 @@ Alembic migrations.
 | Station location: map picker, paste coords/map links, "use my location", stations map, server-side validation | done | planned |
 | Geolocation allowed on own origin (`Permissions-Policy: geolocation=(self)`) | done | planned |
 | Quick fill-up: 4-step phone screen behind the "Quick Fuel Entry" button, GPS, nearby stations (saved + OpenStreetMap), offline queue, app-icon shortcuts | done | maybe |
+| Per-vehicle currency; fuel logs and expenses entered in another currency / volume unit, converted at the ECB rate of the day, original kept and shown | done | maybe |
 
 ## Where fork code lives
 
@@ -48,7 +49,15 @@ Alembic migrations.
 - `app/static/vendor/leaflet/` — Leaflet 1.9.4 (BSD-2-Clause), vendored.
 - `tests/test_fork_*.py` — fork tests; they run with the upstream suite.
 
-- `app/fork/models.py` — fork tables (`fork_fill_up_location`) on their own
+- `app/fork/money.py` — currency handling. Forms are converted in a
+  `before_request` hook before upstream's view reads them, so upstream rows
+  always hold the vehicle's currency and the user's volume unit and every
+  upstream statistic stays correct. Originals live in `fork_entry_money`,
+  vehicle currencies in `fork_vehicle_currency`, ECB rates (Frankfurter) in
+  `fork_fx_rate`. On a single vehicle's pages the currency label is swapped
+  on the loaded user object with `set_committed_value` (never persisted).
+- `app/fork/models.py` — fork tables (`fork_fill_up_location`,
+  `fork_vehicle_currency`, `fork_entry_money`, `fork_fx_rate`) on their own
   `MetaData`, created on first use with `CREATE TABLE IF NOT EXISTS`. They are
   deliberately outside Alembic so upstream migrations never gain a second
   head. Only add tables there; column changes need a hand-written `ALTER`.
@@ -58,8 +67,12 @@ Alembic migrations.
 Runtime wiring done from `app/fork` without editing upstream files: the GET
 of `fuel.quick` is answered by the quick fill-up screen (config
 `FORK_QUICK_FILL`, default on); `/static/manifest.json` is served with
-`shortcuts` added; `FORK_OVERPASS_URL` (env) selects the Overpass server.
+`shortcuts` added; `FORK_OVERPASS_URL` (env) selects the Overpass server;
+`FORK_FX_URL` (env) the exchange-rate API.
 
 Upstream files touched (keep these edits small): `app/__init__.py` (hook call),
 `app/routes/stations.py` (coordinate validation), `app/templates/stations/form.html`
-and `index.html` (includes).
+and `index.html` (includes), `app/templates/fuel/form.html`,
+`expenses/form.html`, `vehicles/form.html` (one include each),
+`fuel/index.html`, `expenses/index.html` (currency label + original amount),
+`vehicles/view.html` (original amount, two lines).

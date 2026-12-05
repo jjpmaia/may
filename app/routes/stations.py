@@ -7,6 +7,7 @@ from app import db
 from app.utils import parse_decimal
 from app.models import FuelLog, FuelStation, FuelPriceHistory
 from app.services.uk_fuel_prices import UKFuelPriceService
+from app.fork.geo import parse_coordinates
 
 bp = Blueprint('stations', __name__, url_prefix='/stations')
 
@@ -32,6 +33,15 @@ def index():
 def new():
     """Add a new fuel station"""
     if request.method == 'POST':
+        # Fork: validate coordinates first (app/fork/geo.py). The form also
+        # checks them client-side, so this only catches hand-made requests.
+        try:
+            lat, lon = parse_coordinates(
+                request.form.get('latitude'), request.form.get('longitude'))
+        except ValueError as e:
+            flash(str(e), 'error')
+            return render_template('stations/form.html', station=None), 400
+
         station = FuelStation(
             user_id=current_user.id,
             name=request.form.get('name'),
@@ -43,11 +53,7 @@ def new():
             is_favorite=request.form.get('is_favorite') == 'on',
         )
 
-        # Optional coordinates
-        if request.form.get('latitude'):
-            station.latitude = parse_decimal(request.form.get('latitude'))
-        if request.form.get('longitude'):
-            station.longitude = parse_decimal(request.form.get('longitude'))
+        station.latitude, station.longitude = lat, lon
 
         db.session.add(station)
         db.session.commit()
@@ -65,6 +71,13 @@ def edit(station_id):
     station = db.get_or_404(FuelStation, station_id)
 
     if request.method == 'POST':
+        try:
+            lat, lon = parse_coordinates(
+                request.form.get('latitude'), request.form.get('longitude'))
+        except ValueError as e:
+            flash(str(e), 'error')
+            return render_template('stations/form.html', station=station), 400
+
         station.name = request.form.get('name')
         station.brand = request.form.get('brand')
         station.address = request.form.get('address')
@@ -73,14 +86,7 @@ def edit(station_id):
         station.notes = request.form.get('notes')
         station.is_favorite = request.form.get('is_favorite') == 'on'
 
-        if request.form.get('latitude'):
-            station.latitude = parse_decimal(request.form.get('latitude'))
-        else:
-            station.latitude = None
-        if request.form.get('longitude'):
-            station.longitude = parse_decimal(request.form.get('longitude'))
-        else:
-            station.longitude = None
+        station.latitude, station.longitude = lat, lon
 
         db.session.commit()
         flash(_('Station updated'), 'success')

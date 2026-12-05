@@ -501,6 +501,11 @@ def create_app(config_class=Config):
     from app.permissions import register_permission_hooks
     register_permission_hooks(app)
 
+    # Fork additions (jjpmaia/may) — single hook; see app/fork and FORK.md.
+    # Kept before add_security_headers so its after_request runs last.
+    from app.fork import init_app as init_fork
+    init_fork(app)
+
     # Health check endpoint for container orchestration
     @app.route('/health')
     def health_check():

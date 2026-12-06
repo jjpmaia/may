@@ -142,6 +142,15 @@ TRANSLATIONS = {
         'Could not get the %(base)s→%(quote)s exchange rate. Enter it by hand.':
             'Não foi possível obter a taxa de câmbio %(base)s→%(quote)s. Escreve-a à mão.',
         'Entered as %(amount)s; rate %(rate)s': 'Introduzido como %(amount)s; taxa %(rate)s',
+
+        # Dashboard
+        'Vehicles shown': 'Veículos mostrados',
+        'Active vehicles': 'Veículos ativos',
+        'All vehicles': 'Todos os veículos',
+        'Includes amounts converted from %(currencies)s to %(home)s at the ECB rate of each date.':
+            'Inclui valores convertidos de %(currencies)s para %(home)s à taxa do BCE de cada data.',
+        '%(n)s amount(s) could not be converted (no exchange rate) and are added unconverted.':
+            '%(n)s valor(es) sem taxa de câmbio foram somados sem conversão.',
     },
 }
 

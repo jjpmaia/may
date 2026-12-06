@@ -67,6 +67,7 @@
         </label>
         <input id="qf-total" type="text" inputmode="decimal" autocomplete="off" class="{{ big_input }}">
         <p id="qf-price-hint" class="text-lg text-gray-600 dark:text-gray-400 text-center"></p>
+        <p id="qf-dgeg-hint" class="text-sm text-green-700 dark:text-green-400 text-center"></p>
         <div class="grid grid-cols-3 gap-3">
             <button type="button" data-back class="{{ btn_secondary }}">←</button>
             <button type="button" data-next class="col-span-2 {{ btn_primary }}">{{ ft('Next') }}</button>
@@ -133,6 +134,8 @@
     'queueSentOne': ft('Queued fill-up sent.'),
     'sendNow': ft('Send now'),
     'discard': ft('Discard'),
+    'dgegHint': ft('DGEG price %(price)s at %(station)s (%(date)s).', price='__P__', station='__S__', date='__D__'),
+    'oldPrice': ft('old price'),
     'km': ft('km'),
     'full': ft('Full'),
     'partial': ft('Partial'),

@@ -1,5 +1,11 @@
 {# Fork: map of all stations with coordinates, shown above the station list. #}
 {% set located = stations | selectattr('latitude', 'ne', none) | selectattr('longitude', 'ne', none) | list %}
+{% set dgeg_on = fork_dgeg_enabled() %}
+{% if dgeg_on %}
+<div class="mb-3 flex justify-end">
+    <a href="{{ url_for('fork_pt.fuel_prices') }}" class="inline-flex items-center px-4 py-2 rounded-md text-sm font-medium text-white bg-green-600 hover:bg-green-700">⛽ {{ ft('Fuel prices (DGEG)') }}</a>
+</div>
+{% endif %}
 {% if located %}
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
 <div class="mb-6 bg-white dark:bg-gray-800 shadow rounded-lg overflow-hidden">
@@ -20,7 +26,8 @@
     'lat': s.latitude,
     'lon': s.longitude,
     'fav': s.is_favorite,
-    'edit': url_for('stations.edit', station_id=s.id) if can_write('stations') else ''
+    'edit': url_for('stations.edit', station_id=s.id) if can_write('stations') else '',
+    'dgeg': fork_station_price(s) if dgeg_on else none
 } | tojson }}{% if not loop.last %},{% endif %}{% endfor %}]
 </script>
 <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
@@ -53,6 +60,8 @@
       (p.fav ? ' <span title="{{ ft('Favourite') }}">★</span>' : '') +
       (p.brand ? '<br>' + esc(p.brand) : '') +
       (p.address ? '<br><span style="color:#6b7280">' + esc(p.address) + '</span>' : '') +
+      (p.dgeg ? '<br><strong>' + p.dgeg.price.toFixed(3) + ' €/L</strong> ' + esc(p.dgeg.fuel) +
+        ' <span style="color:#6b7280">(DGEG ' + esc(p.dgeg.updated_at) + ')</span>' : '') +
       '<br><a href="https://www.google.com/maps/search/?api=1&query=' + p.lat + ',' + p.lon +
       '" target="_blank" rel="noopener">{{ ft('Open in Google Maps') }}</a>' +
       (p.edit ? ' · <a href="' + esc(p.edit) + '">{{ ft('Edit') }}</a>' : '');

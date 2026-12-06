@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{# Fork (jjpmaia/may): extra settings. #}
+{% block title %}{{ ft('Extras') }}{% endblock %}
+{% block content %}
+<div class="max-w-xl mx-auto space-y-6">
+    <div>
+        <a href="{{ url_for('auth.settings') }}" class="text-sm text-primary-600 dark:text-primary-400">← {{ ft('Settings') }}</a>
+        <h1 class="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{{ ft('Extras') }}</h1>
+    </div>
+    <form method="POST" class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 space-y-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h2 class="text-lg font-medium text-gray-900 dark:text-white">{{ ft('Fuel prices') }}</h2>
+        <label class="flex items-start gap-3">
+            <input type="checkbox" name="dgeg_enabled" {% if dgeg_enabled %}checked{% endif %}
+                   class="mt-1 h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+            <span>
+                <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ ft('DGEG prices (mainland Portugal)') }}</span>
+                <span class="block text-xs text-gray-500 dark:text-gray-400">{{ ft('Official posted prices from DGEG – Preços dos Combustíveis Online: fuel price map, price suggested on the quick fill-up, current price of saved stations.') }}</span>
+            </span>
+        </label>
+        <button class="px-4 py-2 rounded-md bg-primary-600 text-white text-sm font-medium">{{ ft('Save') }}</button>
+        {% if dgeg_enabled %}
+        <a href="{{ url_for('fork_pt.fuel_prices') }}" class="ml-3 text-sm font-medium text-primary-600 dark:text-primary-400">{{ ft('Open fuel price map') }} →</a>
+        {% endif %}
+    </form>
+    <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 space-y-2">
+        <h2 class="text-lg font-medium text-gray-900 dark:text-white">{{ ft('Trips') }}</h2>
+        <a href="{{ url_for('fork_trips.settings') }}" class="text-sm font-medium text-primary-600 dark:text-primary-400">{{ ft('Dawarich settings') }} →</a>
+    </div>
+    <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 space-y-2">
+        <h2 class="text-lg font-medium text-gray-900 dark:text-white">{{ ft('Country rules') }}</h2>
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ ft('Set per vehicle: Vehicles → Edit → Country of registration.') }}</p>
+    </div>
+</div>
+{% endblock %}

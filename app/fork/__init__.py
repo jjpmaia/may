@@ -35,6 +35,8 @@ def init_app(app):
     app.config.setdefault('FORK_OVERPASS_URL',
                           os.environ.get('FORK_OVERPASS_URL') or DEFAULT_OVERPASS_URL)
     # Exchange-rate API (Frankfurter, ECB rates); FORK_FX_URL overrides it.
+    if os.environ.get('FORK_DGEG_URL'):
+        app.config.setdefault('FORK_DGEG_URL', os.environ['FORK_DGEG_URL'])
     if os.environ.get('FORK_FX_URL'):
         app.config.setdefault('FORK_FX_URL', os.environ['FORK_FX_URL'])
 
@@ -47,6 +49,9 @@ def init_app(app):
 
     from app.fork import trips
     trips.init_app(app)
+
+    from app.fork import pt
+    pt.init_app(app)
 
     @app.after_request
     def allow_same_origin_geolocation(response):

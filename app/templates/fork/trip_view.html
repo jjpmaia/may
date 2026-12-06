@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{# Fork (jjpmaia/may): trip page with fuel, cost, times and Dawarich route. #}
+{% block title %}{{ ft('Trip') }}{% endblock %}
+{% set card = 'bg-white dark:bg-gray-800 shadow rounded-lg p-5' %}
+{% set label = 'text-sm text-gray-500 dark:text-gray-400' %}
+{% set value = 'text-xl font-semibold text-gray-900 dark:text-white' %}
+
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<div class="max-w-4xl mx-auto space-y-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">
+                {{ trip.start_location or ft('Trip') }}{% if trip.end_location %} → {{ trip.end_location }}{% endif %}
+            </h1>
+            <p class="{{ label }}">{{ trip.vehicle.name }} · {{ trip.date.strftime('%Y-%m-%d') }}</p>
+        </div>
+        <div class="flex gap-2">
+            {% if trip.end_odometer is none %}
+            <a href="{{ url_for('fork_trips.quick', vehicle_id=trip.vehicle_id) }}" class="px-4 py-2 rounded-md bg-amber-600 text-white text-sm font-medium">{{ ft('End trip') }}</a>
+            {% endif %}
+            <a href="{{ url_for('trips.edit', trip_id=trip.id) }}" class="px-4 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-sm font-medium text-gray-700 dark:text-gray-200">{{ ft('Edit') }}</a>
+            <a href="{{ url_for('trips.index') }}" class="px-4 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-sm font-medium text-gray-700 dark:text-gray-200">{{ ft('All trips') }}</a>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="{{ card }}">
+            <p class="{{ label }}">{{ ft('Distance (odometer)') }}</p>
+            <p class="{{ value }}">{% if trip.end_odometer is not none %}{{ '%.1f'|format(trip.distance) }} {{ unit }}{% else %}—{% endif %}</p>
+            <p class="text-xs text-gray-500">{{ '%.0f'|format(trip.start_odometer) }} → {{ '%.0f'|format(trip.end_odometer) if trip.end_odometer is not none else '…' }}</p>
+        </div>
+        <div class="{{ card }}">
+            <p class="{{ label }}">{{ ft('Fuel used') }}</p>
+            <p class="{{ value }}">{% if fuel %}{{ '%.2f'|format(fuel.volume) }} {{ current_user.volume_unit or 'L' }}{% else %}—{% endif %}</p>
+            {% if fuel and fuel.consumption %}<p class="text-xs text-gray-500">{{ '%.1f'|format(fuel.consumption) }} {{ fuel.consumption_unit }}</p>{% endif %}
+        </div>
+        <div class="{{ card }}">
+            <p class="{{ label }}">{{ ft('Cost') }}</p>
+            <p class="{{ value }}">{% if fuel %}{{ fuel.cost|money }} {{ currency }}{% else %}—{% endif %}</p>
+            {% if fuel and fuel.price_per_unit %}<p class="text-xs text-gray-500">{{ '%.3f'|format(fuel.price_per_unit) }} {{ currency }}/{{ current_user.volume_unit or 'L' }}</p>{% endif %}
+        </div>
+        <div class="{{ card }}">
+            <p class="{{ label }}">{{ ft('Distance (GPS)') }}</p>
+            <p class="{{ value }}">{% if route and route.point_count %}{{ '%.1f'|format(route.distance_m / (1609.344 if unit == 'mi' else 1000)) }} {{ unit }}{% else %}—{% endif %}</p>
+            {% if route %}<p class="text-xs text-gray-500">{{ ft('%(n)s points', n=route.point_count) }}</p>{% endif %}
+        </div>
+    </div>
+
+    {% if trip.end_odometer is not none and fuel %}
+    <p class="text-sm {{ 'text-gray-500 dark:text-gray-400' if fuel.final else 'text-amber-700 dark:text-amber-400' }}">
+        {% if fuel.final %}
+        {{ ft('Worked out from the full-tank fill-ups before and after the trip and every fill-up in between.') }}
+        {% else %}
+        {{ ft('Estimate: %(km)s %(unit)s of this trip are not yet covered by a full-tank to full-tank interval, so the vehicle average is used for them. It becomes exact after the next full tank.', km='%.0f'|format(fuel.estimated_distance), unit=unit) }}
+        {% endif %}
+    </p>
+    {% elif trip.end_odometer is not none %}
+    <p class="text-sm text-gray-500 dark:text-gray-400">{{ ft('Fuel and cost need at least two full-tank fill-ups on this vehicle.') }}</p>
+    {% endif %}
+
+    {# Route #}
+    <div class="{{ card }} space-y-3">
+        <div class="flex items-center justify-between">
+            <h2 class="text-lg font-medium text-gray-900 dark:text-white">{{ ft('Route') }}</h2>
+            {% if dawarich_configured and meta and meta.started_at %}
+            <form method="POST" action="{{ url_for('fork_trips.refresh_route', trip_id=trip.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="text-sm font-medium text-primary-600 dark:text-primary-400">{{ ft('Reload from Dawarich') }}</button>
+            </form>
+            {% endif %}
+        </div>
+        {% if route_error %}<p class="text-sm text-red-600 dark:text-red-400">{{ route_error }}</p>{% endif %}
+        {% if not dawarich_configured %}
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ ft('Connect Dawarich to see the route of your trips.') }}
+            <a href="{{ url_for('fork_trips.settings') }}" class="text-primary-600 dark:text-primary-400">{{ ft('Dawarich settings') }}</a></p>
+        {% elif route_points %}
+        <div id="trip-map" class="w-full h-96 rounded-md z-0"></div>
+        {% elif route is not none %}
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ ft('Dawarich has no positions for this period. Check that the Dawarich app was tracking during the trip.') }}</p>
+        {% endif %}
+    </div>
+
+    {# Times #}
+    <form method="POST" action="{{ url_for('fork_trips.set_times', trip_id=trip.id) }}" id="trip-times" class="{{ card }} space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h2 class="text-lg font-medium text-gray-900 dark:text-white">{{ ft('Times') }}</h2>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ ft('Used to look up the route. Correct them if the trip was started or ended late.') }}</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label class="block text-sm text-gray-700 dark:text-gray-300">{{ ft('Start') }}
+                <input type="datetime-local" data-utc="{{ meta.started_at.isoformat() + 'Z' if meta and meta.started_at else '' }}" data-target="started_at_utc"
+                       class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+            </label>
+            <label class="block text-sm text-gray-700 dark:text-gray-300">{{ ft('End') }}
+                <input type="datetime-local" data-utc="{{ meta.ended_at.isoformat() + 'Z' if meta and meta.ended_at else '' }}" data-target="ended_at_utc"
+                       class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+            </label>
+        </div>
+        <input type="hidden" name="started_at_utc"><input type="hidden" name="ended_at_utc">
+        <button class="px-4 py-2 rounded-md bg-primary-600 text-white text-sm font-medium">{{ ft('Save times') }}</button>
+    </form>
+</div>
+
+<script type="application/json" id="trip-route">{{ route_points | tojson }}</script>
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>
+(function () {
+  // Times: show UTC values in local time; send them back as UTC.
+  function pad(n) { return String(n).padStart(2, '0'); }
+  var form = document.getElementById('trip-times');
+  form.querySelectorAll('input[type=datetime-local]').forEach(function (el) {
+    if (!el.dataset.utc) return;
+    var d = new Date(el.dataset.utc);
+    el.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  });
+  form.addEventListener('submit', function () {
+    form.querySelectorAll('input[type=datetime-local]').forEach(function (el) {
+      form.querySelector('input[name=' + el.dataset.target + ']').value =
+        el.value ? new Date(el.value).toISOString().slice(0, 19) + 'Z' : '';
+    });
+  });
+
+  var pts = JSON.parse(document.getElementById('trip-route').textContent);
+  if (!pts.length || typeof L === 'undefined' || !document.getElementById('trip-map')) return;
+  var map = L.map('trip-map', { scrollWheelZoom: false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+  var line = L.polyline(pts, { color: '#2563eb', weight: 4 }).addTo(map);
+  L.circleMarker(pts[0], { radius: 7, color: '#15803d', fillColor: '#22c55e', fillOpacity: 1 }).addTo(map);
+  L.circleMarker(pts[pts.length - 1], { radius: 7, color: '#b91c1c', fillColor: '#ef4444', fillOpacity: 1 }).addTo(map);
+  map.fitBounds(line.getBounds(), { padding: [20, 20] });
+})();
+</script>
+{% endblock %}

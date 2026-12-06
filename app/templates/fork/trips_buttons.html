@@ -1,0 +1,9 @@
+{# Fork (jjpmaia/may): quick trip and Dawarich buttons on the trips page. #}
+<a href="{{ url_for('fork_trips.settings') }}"
+   class="inline-flex items-center px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700">Dawarich</a>
+{% if can_write('trips') %}
+<a href="{{ url_for('fork_trips.quick') }}"
+   class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-amber-600 hover:bg-amber-700">
+    {{ ft('Start/End trip') }}
+</a>
+{% endif %}

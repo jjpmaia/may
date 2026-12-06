@@ -143,6 +143,81 @@ TRANSLATIONS = {
             'Não foi possível obter a taxa de câmbio %(base)s→%(quote)s. Escreve-a à mão.',
         'Entered as %(amount)s; rate %(rate)s': 'Introduzido como %(amount)s; taxa %(rate)s',
 
+        # Trips
+        'Trip': 'Viagem',
+        'All trips': 'Todas as viagens',
+        'Start/End trip': 'Iniciar/terminar viagem',
+        'Start trip': 'Iniciar viagem',
+        'End trip': 'Terminar viagem',
+        'Trip started': 'Viagem iniciada',
+        'Trip ended': 'Viagem terminada',
+        'Trip in progress': 'Viagem em curso',
+        'trip in progress': 'viagem em curso',
+        'In progress': 'Em curso',
+        'Details': 'Detalhes',
+        'View trip': 'Ver viagem',
+        'Dashboard': 'Painel',
+        'Odometer at start': 'Quilómetros no início',
+        'Odometer at end': 'Quilómetros no fim',
+        'Started %(when)s at %(odo)s': 'Iniciada em %(when)s com %(odo)s',
+        'started at %(odo)s %(unit)s': 'iniciada com %(odo)s %(unit)s',
+        'from %(place)s': 'em %(place)s',
+        'Must be at least %(value)s.': 'Tem de ser pelo menos %(value)s.',
+        'Distance: %(value)s': 'Distância: %(value)s',
+        '%(distance)s driven.': '%(distance)s percorridos.',
+        'No connection. Try again when you have signal.': 'Sem ligação. Tenta outra vez quando tiveres rede.',
+        'This vehicle already has a trip in progress. End it first.':
+            'Este veículo já tem uma viagem em curso. Termina-a primeiro.',
+        'Trip not found.': 'Viagem não encontrada.',
+        'This trip has already ended.': 'Esta viagem já terminou.',
+        'The end reading (%(end)s) is lower than the start (%(start)s).':
+            'A leitura final (%(end)s) é inferior à inicial (%(start)s).',
+        'Distance (odometer)': 'Distância (conta-quilómetros)',
+        'Distance (GPS)': 'Distância (GPS)',
+        'Fuel used': 'Combustível gasto',
+        'Cost': 'Custo',
+        '%(n)s points': '%(n)s pontos',
+        'Worked out from the full-tank fill-ups before and after the trip and every fill-up in between.':
+            'Calculado a partir dos atestos cheios antes e depois da viagem e de todos os abastecimentos pelo meio.',
+        'Estimate: %(km)s %(unit)s of this trip are not yet covered by a full-tank to full-tank interval, so the vehicle average is used for them. It becomes exact after the next full tank.':
+            'Estimativa: %(km)s %(unit)s desta viagem ainda não estão cobertos por um intervalo entre atestos cheios, por isso é usada a média do veículo. Fica exato depois do próximo atesto cheio.',
+        'Fuel and cost need at least two full-tank fill-ups on this vehicle.':
+            'O combustível e o custo precisam de pelo menos dois atestos cheios neste veículo.',
+        'Route': 'Percurso',
+        'Reload from Dawarich': 'Recarregar do Dawarich',
+        'Connect Dawarich to see the route of your trips.':
+            'Liga o Dawarich para veres o percurso das viagens.',
+        'Dawarich settings': 'Definições do Dawarich',
+        'Dawarich has no positions for this period. Check that the Dawarich app was tracking during the trip.':
+            'O Dawarich não tem posições para este período. Confirma que a app do Dawarich estava a registar durante a viagem.',
+        'This trip has no start time, so its route cannot be looked up.':
+            'Esta viagem não tem hora de início, por isso não é possível obter o percurso.',
+        'Could not read the route from Dawarich (%(error)s).':
+            'Não foi possível ler o percurso do Dawarich (%(error)s).',
+        'Times': 'Horas',
+        'Used to look up the route. Correct them if the trip was started or ended late.':
+            'Usadas para obter o percurso. Corrige-as se a viagem foi iniciada ou terminada mais tarde.',
+        'Start': 'Início',
+        'End': 'Fim',
+        'Save times': 'Guardar horas',
+        'Times saved.': 'Horas guardadas.',
+        'Invalid date or time.': 'Data ou hora inválida.',
+        'The end time is before the start time.': 'A hora de fim é anterior à de início.',
+        'May reads the GPS positions recorded by Dawarich between the start and end time of each trip to draw its route.':
+            'O May lê as posições GPS registadas pelo Dawarich entre a hora de início e de fim de cada viagem para desenhar o percurso.',
+        'Dawarich address': 'Endereço do Dawarich',
+        'As seen from the May server. On the same NAS, the internal IP and port is the most direct.':
+            'Visto a partir do servidor do May. No mesmo NAS, o IP interno e a porta é o mais direto.',
+        'API key': 'Chave da API',
+        'Saved — leave empty to keep it': 'Guardada — deixa vazio para a manter',
+        'In Dawarich: Account → API key.': 'No Dawarich: Account → API key.',
+        'Save and test': 'Guardar e testar',
+        'Settings saved.': 'Definições guardadas.',
+        'Connected to Dawarich.': 'Ligado ao Dawarich.',
+        'Could not connect to Dawarich (%(error)s).': 'Não foi possível ligar ao Dawarich (%(error)s).',
+        'The Dawarich address must start with http:// or https://.':
+            'O endereço do Dawarich tem de começar por http:// ou https://.',
+
         # Dashboard
         'Vehicles shown': 'Veículos mostrados',
         'Active vehicles': 'Veículos ativos',

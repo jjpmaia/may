@@ -120,7 +120,7 @@ class TestScreen:
     def test_manifest_has_shortcuts(self, client):
         data = json.loads(client.get('/static/manifest.json').get_data(as_text=True))
         urls = [s['url'] for s in data['shortcuts']]
-        assert urls == ['/fuel/quick', '/fuel/new']
+        assert urls == ['/fuel/quick', '/fuel/new', '/fork/trips/quick']
         assert data['name']  # upstream fields kept
 
 

@@ -39,6 +39,7 @@ Alembic migrations.
 | Quick fill-up: 4-step phone screen behind the "Quick Fuel Entry" button, GPS, nearby stations (saved + OpenStreetMap), offline queue, app-icon shortcuts | done | maybe |
 | Per-vehicle currency; fuel logs and expenses entered in another currency / volume unit, converted at the ECB rate of the day, original kept and shown | done | maybe |
 | Dashboard: active vehicles by default (toggle to all), totals converted to the account currency at the ECB rate of each record's date | done | maybe |
+| Quick trips: start/end in two taps with time and GPS, fuel and cost from full-tank intervals, route and GPS distance from Dawarich | done | maybe |
 
 ## Where fork code lives
 
@@ -62,6 +63,14 @@ Alembic migrations.
   (removed again at teardown); a `before_render_template` handler corrects
   totals, cost per distance and both charts for foreign-currency vehicles.
   `FORK_DASHBOARD_DEFAULT` (config) sets the default scope.
+- `app/fork/trips.py`, `trip_fuel.py`, `dawarich.py` — quick trips (stored as
+  upstream `Trip` rows, open while `end_odometer` is empty, purpose
+  `personal`), times/positions in `fork_trip_meta`, Dawarich route cache in
+  `fork_trip_route`, Dawarich URL/key in `fork_user_settings`. Trip fuel uses
+  full-tank to full-tank stretches with upstream's rules for missed
+  fill-ups and unrecorded readings (it calls `Vehicle._other_fuel_odometers`,
+  `_unknown_fuel_reading_dates` and `_has_unknown_reading_between`: check
+  them on upstream merges).
 - `app/fork/models.py` — fork tables (`fork_fill_up_location`,
   `fork_vehicle_currency`, `fork_entry_money`, `fork_fx_rate`) on their own
   `MetaData`, created on first use with `CREATE TABLE IF NOT EXISTS`. They are
@@ -83,4 +92,5 @@ and `index.html` (includes), `app/templates/fuel/form.html`,
 `expenses/form.html`, `vehicles/form.html` (one include each),
 `fuel/index.html`, `expenses/index.html` (currency label + original amount),
 `vehicles/view.html` (original amount, two lines), `dashboard.html` (scope
-include, currency labels in recent activity).
+include, currency labels in recent activity), `trips/index.html` (two
+includes: quick trip/Dawarich buttons, row link).

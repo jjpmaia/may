@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{# Fork (jjpmaia/may): Dawarich connection for trip routes. #}
+{% block title %}{{ ft('Dawarich settings') }}{% endblock %}
+{% block content %}
+<div class="max-w-xl mx-auto space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ ft('Dawarich settings') }}</h1>
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ ft('May reads the GPS positions recorded by Dawarich between the start and end time of each trip to draw its route.') }}</p>
+    </div>
+    <form method="POST" class="bg-white dark:bg-gray-800 shadow rounded-lg p-6 space-y-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div>
+            <label for="dawarich_url" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Dawarich address') }}</label>
+            <input type="url" name="dawarich_url" id="dawarich_url" value="{{ cfg.dawarich_url if cfg and cfg.dawarich_url else '' }}"
+                   placeholder="http://192.168.1.10:3000" autocomplete="off"
+                   class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ft('As seen from the May server. On the same NAS, the internal IP and port is the most direct.') }}</p>
+        </div>
+        <div>
+            <label for="dawarich_api_key" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('API key') }}</label>
+            <input type="password" name="dawarich_api_key" id="dawarich_api_key" autocomplete="new-password"
+                   placeholder="{{ ft('Saved — leave empty to keep it') if cfg and cfg.dawarich_api_key else '' }}"
+                   class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ft('In Dawarich: Account → API key.') }}</p>
+        </div>
+        <div class="flex gap-3">
+            <button name="action" value="save" class="px-4 py-2 rounded-md bg-primary-600 text-white text-sm font-medium">{{ ft('Save') }}</button>
+            <button name="action" value="test" class="px-4 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-sm font-medium text-gray-700 dark:text-gray-200">{{ ft('Save and test') }}</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

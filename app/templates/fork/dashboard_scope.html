@@ -20,3 +20,13 @@
     </p>
     {% endif %}
 </div>
+{# Fork: trips in progress #}
+{% for t in fork_open_trips() %}
+<div class="mt-4 flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800">
+    <p class="text-sm text-amber-900 dark:text-amber-100">
+        <span class="font-semibold">{{ ft('Trip in progress') }}</span> · {{ t.vehicle.name }} ·
+        {{ ft('started at %(odo)s %(unit)s', odo='%.0f'|format(t.start_odometer), unit=t.vehicle.get_reading_unit()) }}{% if t.start_location %} · {{ t.start_location }}{% endif %}
+    </p>
+    <a href="{{ url_for('fork_trips.quick', vehicle_id=t.vehicle_id) }}" class="px-4 py-2 rounded-md bg-amber-600 text-white text-sm font-medium">{{ ft('End trip') }}</a>
+</div>
+{% endfor %}

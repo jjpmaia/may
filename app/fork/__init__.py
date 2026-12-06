@@ -45,6 +45,9 @@ def init_app(app):
     from app.fork import dashboard
     dashboard.init_app(app)
 
+    from app.fork import trips
+    trips.init_app(app)
+
     @app.after_request
     def allow_same_origin_geolocation(response):
         # Upstream sends ``geolocation=()``, which disables the browser's
@@ -121,6 +124,8 @@ def _init_manifest_shortcuts(app):
              'url': url_for('fuel.quick'), 'icons': icon},
             {'name': ft('Classic fill-up'), 'short_name': ft('Classic fill-up'),
              'url': url_for('fuel.new'), 'icons': icon},
+            {'name': ft('Start/End trip'), 'short_name': ft('Trip'),
+             'url': url_for('fork_trips.quick'), 'icons': icon},
         ]
         resp = Response(json.dumps(manifest, ensure_ascii=False, indent=2),
                         mimetype='application/manifest+json')

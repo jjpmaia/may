@@ -13,7 +13,7 @@ existing fork table needs a hand-written ``ALTER TABLE`` in ``ensure_tables``.
 import threading
 
 from sqlalchemy import (Column, Date, DateTime, Float, Integer, MetaData,
-                        String, Table, event, inspect)
+                        String, Table, Text, event, inspect)
 
 from app import db
 
@@ -64,7 +64,7 @@ def register_cleanup():
     There are no database-level foreign keys (see above), so these listeners
     are what keep the fork tables free of orphans.
     """
-    from app.models import Expense, FuelLog, Vehicle
+    from app.models import Expense, FuelLog, Trip, User, Vehicle
 
     def _delete(connection, table, *conditions):
         if inspect(connection).has_table(table.name):
@@ -80,6 +80,15 @@ def register_cleanup():
     def _expense_deleted(mapper, connection, target):
         _delete(connection, entry_money, entry_money.c.kind == 'expense',
                 entry_money.c.record_id == target.id)
+
+    @event.listens_for(Trip, 'after_delete')
+    def _trip_deleted(mapper, connection, target):
+        _delete(connection, trip_meta, trip_meta.c.trip_id == target.id)
+        _delete(connection, trip_route, trip_route.c.trip_id == target.id)
+
+    @event.listens_for(User, 'after_delete')
+    def _user_deleted(mapper, connection, target):
+        _delete(connection, user_settings, user_settings.c.user_id == target.id)
 
     @event.listens_for(Vehicle, 'after_delete')
     def _vehicle_deleted(mapper, connection, target):
@@ -124,4 +133,37 @@ fx_rate = Table(
     Column('quote', String(3), primary_key=True),
     Column('rate', Float, nullable=False),
     Column('rate_day', Date),   # the ECB business day the rate is from
+)
+
+
+# Times and positions of a trip recorded with the quick trip screen.
+# Upstream's Trip has a date only; the Dawarich route needs the hours.
+trip_meta = Table(
+    'fork_trip_meta', metadata,
+    Column('trip_id', Integer, primary_key=True, autoincrement=False),
+    Column('started_at', DateTime),     # naive UTC, like every upstream DateTime
+    Column('ended_at', DateTime),
+    Column('start_lat', Float),
+    Column('start_lon', Float),
+    Column('end_lat', Float),
+    Column('end_lon', Float),
+)
+
+# Route fetched from Dawarich for a closed trip, cached so the page does not
+# query Dawarich on every view. ``points`` is a JSON list of [lat, lon].
+trip_route = Table(
+    'fork_trip_route', metadata,
+    Column('trip_id', Integer, primary_key=True, autoincrement=False),
+    Column('fetched_at', DateTime),
+    Column('point_count', Integer),
+    Column('distance_m', Float),
+    Column('points', Text),
+)
+
+# Per-user settings of fork features (Dawarich connection).
+user_settings = Table(
+    'fork_user_settings', metadata,
+    Column('user_id', Integer, primary_key=True, autoincrement=False),
+    Column('dawarich_url', String(255)),
+    Column('dawarich_api_key', String(255)),
 )

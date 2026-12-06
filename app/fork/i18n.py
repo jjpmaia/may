@@ -218,6 +218,55 @@ TRANSLATIONS = {
         'The Dawarich address must start with http:// or https://.':
             'O endereço do Dawarich tem de começar por http:// ou https://.',
 
+        # Portugal: country rules and DGEG
+        'Extras': 'Extras',
+        'Settings': 'Definições',
+        'Trips': 'Viagens',
+        'Country rules': 'Regras por país',
+        'Set per vehicle: Vehicles → Edit → Country of registration.':
+            'Por veículo: Veículos → Editar → País de matrícula.',
+        'Country of registration': 'País de matrícula',
+        'Not set (no country rules)': 'Não definido (sem regras de país)',
+        'With Portugal, May keeps the inspection (IPO), IUC and insurance reminders up to date for you.':
+            'Com Portugal, o May mantém atualizados os lembretes da inspeção (IPO), do IUC e do seguro.',
+        'Date of first registration': 'Data da primeira matrícula',
+        'On the DUA (Documento Único Automóvel).': 'No DUA (Documento Único Automóvel).',
+        'Category': 'Categoria',
+        'Light passenger car (M1)': 'Ligeiro de passageiros (M1)',
+        'Light goods vehicle (N1)': 'Ligeiro de mercadorias (N1)',
+        'Insurance renewal date': 'Data de renovação do seguro',
+        'Periodic inspection (IPO)': 'Inspeção periódica (IPO)',
+        'Deadline %(due)s. It can be done from %(start)s (up to 3 months before).':
+            'Prazo %(due)s. Pode ser feita a partir de %(start)s (até 3 meses antes).',
+        'IUC (vehicle tax) %(year)s': 'IUC %(year)s',
+        'IUC is due by the last day of the month of first registration.':
+            'O IUC paga-se até ao último dia do mês da primeira matrícula.',
+        '2027 (transition): one payment in October; above 500 € of total IUC, two payments in July and October (or all in July).':
+            '2027 (transição): pagamento em outubro; acima de 500 € de IUC total, duas prestações em julho e outubro (ou tudo em julho).',
+        'From 2028: by the end of April; above 100 € of total IUC also October, above 500 € also July (or all in April).':
+            'A partir de 2028: até ao fim de abril; acima de 100 € de IUC total também outubro, acima de 500 € também julho (ou tudo em abril).',
+        'Insurance renewal': 'Renovação do seguro',
+        'Yearly renewal of the vehicle insurance.': 'Renovação anual do seguro do veículo.',
+        'Tomorrow: %(title)s': 'Amanhã: %(title)s',
+        'You can now do the %(title)s': 'Já podes fazer: %(title)s',
+        'Fuel prices': 'Preços dos combustíveis',
+        'Fuel prices (DGEG)': 'Preços dos combustíveis (DGEG)',
+        'DGEG prices (mainland Portugal)': 'Preços DGEG (Portugal continental)',
+        'Official posted prices from DGEG – Preços dos Combustíveis Online: fuel price map, price suggested on the quick fill-up, current price of saved stations.':
+            'Preços oficiais afixados, da DGEG – Preços dos Combustíveis Online: mapa de preços, preço sugerido no abastecimento rápido e preço atual dos postos guardados.',
+        'Open fuel price map': 'Abrir mapa de preços',
+        'Turn on DGEG fuel prices in the extra settings first.':
+            'Liga primeiro os preços DGEG nas definições extra.',
+        'Fuel for DGEG prices': 'Combustível para os preços DGEG',
+        'Automatic (from the fuel type)': 'Automático (pelo tipo de combustível)',
+        'Source: %(source)s. Posted prices; the price at the pump may differ.':
+            'Fonte: %(source)s. Preços afixados; o preço na bomba pode ser diferente.',
+        'No stations with a price in this area.': 'Não há postos com preço nesta zona.',
+        'Could not load prices.': 'Não foi possível carregar os preços.',
+        'old price': 'preço antigo',
+        'cheapest': 'mais barato',
+        'DGEG price %(price)s at %(station)s (%(date)s).': 'Preço DGEG %(price)s em %(station)s (%(date)s).',
+
         # Dashboard
         'Vehicles shown': 'Veículos mostrados',
         'Active vehicles': 'Veículos ativos',
@@ -230,12 +279,19 @@ TRANSLATIONS = {
 }
 
 
-def ft(text, **params):
-    """Translate a fork string for the current locale, then interpolate."""
-    try:
-        locale = str(get_locale() or 'en')
-    except Exception:
-        locale = 'en'
+def ft(text, _lang=None, **params):
+    """Translate a fork string, then interpolate.
+
+    The language is the request's locale, or ``_lang`` when given (for text
+    written outside a request, such as reminders created by the scheduler).
+    """
+    if _lang:
+        locale = _lang
+    else:
+        try:
+            locale = str(get_locale() or 'en')
+        except Exception:
+            locale = 'en'
     lang = locale.split('_')[0].split('-')[0]
     translated = TRANSLATIONS.get(lang, {}).get(text, text)
     return translated % params if params else translated

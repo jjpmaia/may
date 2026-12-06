@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{# Fork (jjpmaia/may): DGEG fuel price map. #}
+{% block title %}{{ ft('Fuel prices') }}{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<div class="max-w-5xl mx-auto space-y-4" id="fp"
+     data-default-fuel="{{ default_fuel }}"
+     data-msg-locating="{{ ft('Locating…') }}"
+     data-msg-none="{{ ft('No stations with a price in this area.') }}"
+     data-msg-error="{{ ft('Could not load prices.') }}"
+     data-msg-old="{{ ft('old price') }}"
+     data-msg-cheapest="{{ ft('cheapest') }}">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ ft('Fuel prices') }}</h1>
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ ft('Source: %(source)s. Posted prices; the price at the pump may differ.', source=attribution) }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <select id="fp-fuel" class="rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 text-sm dark:bg-gray-700 dark:text-white">
+                {% for code, name in fuels.items() %}
+                <option value="{{ code }}" {% if code == default_fuel %}selected{% endif %}>{{ name }}</option>
+                {% endfor %}
+            </select>
+            <select id="fp-radius" class="rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 text-sm dark:bg-gray-700 dark:text-white">
+                {% for km in [2, 5, 10, 20] %}<option value="{{ km * 1000 }}" {% if km == 5 %}selected{% endif %}>{{ km }} km</option>{% endfor %}
+            </select>
+            <button id="fp-locate" class="px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700">{{ ft('Use my location') }}</button>
+        </div>
+    </div>
+    <div id="fp-map" class="w-full h-96 rounded-lg z-0 border border-gray-200 dark:border-gray-700"></div>
+    <p id="fp-status" class="text-sm text-gray-500 dark:text-gray-400"></p>
+    <div id="fp-list" class="bg-white dark:bg-gray-800 shadow rounded-lg divide-y divide-gray-200 dark:divide-gray-700"></div>
+</div>
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>
+(function () {
+  var root = document.getElementById('fp'), D = root.dataset;
+  var fuelSel = document.getElementById('fp-fuel'), radiusSel = document.getElementById('fp-radius');
+  var status = document.getElementById('fp-status'), list = document.getElementById('fp-list');
+  var map = L.map('fp-map', { scrollWheelZoom: false }).setView([39.6, -8.0], 7);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · DGEG' }).addTo(map);
+  var layer = L.layerGroup().addTo(map), centre = null, me = null;
+  function esc(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function load() {
+    if (!centre) return;
+    status.textContent = '…';
+    fetch('{{ url_for("fork_pt.fuel_prices_api") }}?lat=' + centre[0] + '&lon=' + centre[1] + '&fuel=' + fuelSel.value + '&radius=' + radiusSel.value,
+          { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        layer.clearLayers(); list.innerHTML = '';
+        var st = d.stations || [];
+        if (!st.length) { status.textContent = D.msgNone; return; }
+        var prices = st.filter(function (s) { return !s.stale; }).map(function (s) { return s.price; });
+        var min = Math.min.apply(null, prices.length ? prices : st.map(function (s) { return s.price; }));
+        var max = Math.max.apply(null, st.map(function (s) { return s.price; }));
+        st.sort(function (a, b) { return (a.stale - b.stale) || a.price - b.price || a.distance_m - b.distance_m; });
+        var bounds = [];
+        st.forEach(function (s) {
+          var t = max > min ? (s.price - min) / (max - min) : 0;
+          var colour = s.stale ? '#9ca3af' : (t < 0.2 ? '#16a34a' : t < 0.6 ? '#ca8a04' : '#dc2626');
+          var m = L.circleMarker([s.lat, s.lon], { radius: s.price === min ? 10 : 7, color: colour, fillColor: colour, fillOpacity: 0.85, weight: 2 }).addTo(layer);
+          var html = '<strong>' + esc(s.name) + '</strong><br>' + esc(s.brand) + '<br><span style="font-size:1.1em">' + s.price.toFixed(3) + ' €/L</span>' +
+            (s.stale ? ' <em>(' + D.msgOld + ')</em>' : '') + '<br><span style="color:#6b7280">' + esc(s.updated_at) + '</span><br>' +
+            '<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + s.lat + ',' + s.lon + '">Google Maps</a>';
+          m.bindPopup(html); bounds.push([s.lat, s.lon]);
+          var row = document.createElement('div');
+          row.className = 'flex items-center justify-between px-4 py-3';
+          row.innerHTML = '<div><p class="text-sm font-medium text-gray-900 dark:text-white"></p><p class="text-xs text-gray-500 dark:text-gray-400"></p></div>' +
+            '<div class="text-right"><p class="text-lg font-semibold"></p><p class="text-xs text-gray-500 dark:text-gray-400"></p></div>';
+          row.querySelector('p.text-sm').textContent = s.name + (s.price === min && !s.stale ? ' · ' + D.msgCheapest : '');
+          row.querySelectorAll('p.text-xs')[0].textContent = [s.brand, s.locality, (s.distance_m / 1000).toFixed(1) + ' km'].filter(Boolean).join(' · ');
+          var p = row.querySelector('p.text-lg'); p.textContent = s.price.toFixed(3) + ' €'; p.style.color = colour;
+          row.querySelectorAll('p.text-xs')[1].textContent = (s.updated_at || '') + (s.stale ? ' · ' + D.msgOld : '');
+          row.addEventListener('click', function () { map.setView([s.lat, s.lon], 15); m.openPopup(); });
+          row.style.cursor = 'pointer';
+          list.appendChild(row);
+        });
+        if (me) bounds.push(me);
+        map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+        status.textContent = st.length + ' · ' + d.fuel_name;
+      })
+      .catch(function () { status.textContent = D.msgError; });
+  }
+  function locate() {
+    if (!navigator.geolocation) return;
+    status.textContent = D.msgLocating;
+    navigator.geolocation.getCurrentPosition(function (p) {
+      centre = me = [p.coords.latitude, p.coords.longitude];
+      L.circleMarker(me, { radius: 6, color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 1 }).addTo(map);
+      load();
+    }, function (e) { status.textContent = e.message; }, { enableHighAccuracy: true, timeout: 15000 });
+  }
+  map.on('click', function (e) { centre = [e.latlng.lat, e.latlng.lng]; load(); });
+  fuelSel.addEventListener('change', load);
+  radiusSel.addEventListener('change', load);
+  document.getElementById('fp-locate').addEventListener('click', locate);
+  setTimeout(function () { map.invalidateSize(); }, 200);
+  locate();
+})();
+</script>
+{% endblock %}

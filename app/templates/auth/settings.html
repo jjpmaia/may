@@ -34,6 +34,8 @@
                         {{ _('Menu & Navigation') }}
                     </a>
                 </li>
+                {# Fork: extra settings #}
+                {% include 'fork/settings_nav.html' %}
                 <li>
                     <a href="#integrations" class="settings-nav-item flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md whitespace-nowrap" onclick="showSection('integrations', event)">
                         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

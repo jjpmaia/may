@@ -1,0 +1,56 @@
+{# Fork (jjpmaia/may): country of registration and country-specific data. #}
+{% set vc = fork_vehicle_country(vehicle if vehicle is defined else none) %}
+{% set info = vc.info %}
+<div id="fork-country" class="sm:col-span-2 rounded-md border border-dashed border-gray-300 dark:border-gray-600 p-4 space-y-4">
+    <div>
+        <label for="fork_country" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Country of registration') }}</label>
+        <select name="fork_country" id="fork_country"
+                class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+            <option value="" {% if not info.country %}selected{% endif %}>{{ ft('Not set (no country rules)') }}</option>
+            <option value="PT" {% if info.country == 'PT' %}selected{% endif %}>Portugal</option>
+        </select>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ft('With Portugal, May keeps the inspection (IPO), IUC and insurance reminders up to date for you.') }}</p>
+    </div>
+    <div id="fork-pt-fields" class="grid grid-cols-1 gap-4 sm:grid-cols-3 {% if info.country != 'PT' %}hidden{% endif %}">
+        <div>
+            <label for="fork_first_registration" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Date of first registration') }}</label>
+            <input type="date" name="fork_first_registration" id="fork_first_registration"
+                   value="{{ info.first_registration.isoformat() if info.first_registration else '' }}"
+                   class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ft('On the DUA (Documento Único Automóvel).') }}</p>
+        </div>
+        <div>
+            <label for="fork_category" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Category') }}</label>
+            <select name="fork_category" id="fork_category"
+                    class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+                <option value="M1" {% if (info.category or 'M1') == 'M1' %}selected{% endif %}>{{ ft('Light passenger car (M1)') }}</option>
+                <option value="N1" {% if info.category == 'N1' %}selected{% endif %}>{{ ft('Light goods vehicle (N1)') }}</option>
+            </select>
+        </div>
+        <div>
+            <label for="fork_insurance_renewal" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Insurance renewal date') }}</label>
+            <input type="date" name="fork_insurance_renewal" id="fork_insurance_renewal"
+                   value="{{ info.insurance_renewal.isoformat() if info.insurance_renewal else '' }}"
+                   class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+        </div>
+    </div>
+    {% if vc.dgeg_enabled %}
+    <div>
+        <label for="fork_dgeg_fuel" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ ft('Fuel for DGEG prices') }}</label>
+        <select name="fork_dgeg_fuel" id="fork_dgeg_fuel"
+                class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 dark:bg-gray-700 dark:text-white">
+            <option value="">{{ ft('Automatic (from the fuel type)') }}</option>
+            {% for code, name in vc.fuels.items() %}
+            <option value="{{ code }}" {% if info.dgeg_fuel == code %}selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    {% endif %}
+</div>
+<script>
+(function () {
+  var sel = document.getElementById('fork_country');
+  var box = document.getElementById('fork-pt-fields');
+  if (sel && box) sel.addEventListener('change', function () { box.classList.toggle('hidden', sel.value !== 'PT'); });
+})();
+</script>

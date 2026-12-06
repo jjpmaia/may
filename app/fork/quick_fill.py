@@ -19,6 +19,7 @@ from flask_login import current_user, login_required
 from app import db
 from app.fork.i18n import ft
 from app.fork.models import ensure_tables, fill_up_location
+from app.fork import dgeg
 from app.fork.money import currency_of
 from app.fork.osm import haversine_m, nearby_fuel_stations
 from app.models import (FuelLog, FuelPriceHistory, FuelStation,
@@ -118,6 +119,35 @@ def _station_from_osm(osm):
     return station
 
 
+def _station_from_dgeg(pick):
+    """Return the saved station for a DGEG pick (linking it), or create it."""
+    dgeg_id = int(pick['dgeg_id'])
+    lat, lon = float(pick['lat']), float(pick['lon'])
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError
+    from app.fork.models import station_dgeg
+    linked = db.session.execute(station_dgeg.select().where(
+        station_dgeg.c.dgeg_id == dgeg_id)).first()
+    station = db.session.get(FuelStation, linked.station_id) if linked else None
+    if station is None:
+        near = _saved_stations_near(lat, lon, SAME_STATION_RADIUS_M)
+        station = near[0] if near else None
+    if station is None:
+        station = FuelStation(
+            user_id=current_user.id,
+            name=str(pick.get('name') or pick.get('brand') or ft('Fuel station'))[:100],
+            brand=(str(pick.get('brand') or '')[:50] or None),
+            address=(str(pick.get('address') or '')[:255] or None),
+            city=(str(pick.get('city') or '')[:100] or None),
+            postcode=(str(pick.get('postcode') or '')[:20] or None),
+            latitude=round(lat, 7), longitude=round(lon, 7),
+            notes=f'DGEG {dgeg_id}')
+        db.session.add(station)
+        db.session.flush()
+    dgeg.link_station(station.id, dgeg_id)
+    return station
+
+
 def _station_from_name(name, lat, lon):
     name = name.strip()[:100]
     existing = FuelStation.query.filter_by(name=name).first()
@@ -147,6 +177,7 @@ def quick_fill():
     if preferred not in [v.id for v in vehicles]:
         preferred = vehicles[0].id
 
+    dgeg_on = dgeg.enabled_for(current_user)
     vehicle_data = []
     for v in vehicles:
         vehicle_data.append({
@@ -158,6 +189,8 @@ def quick_fill():
             'odometer_unit': v.get_reading_unit(),
             'last_price': get_last_fuel_price(v, current_user.id),
             'currency_symbol': get_currency_symbol(currency_of(v)),
+            'currency': currency_of(v),
+            'dgeg_fuel': dgeg.fuel_for_vehicle(v) if dgeg_on else None,
         })
 
     stations = [_station_dict(s) for s in FuelStation.query.filter(
@@ -178,7 +211,9 @@ def quick_fill():
             'nearby': url_for('fork.api_nearby_stations'),
             'vehicle': url_for('vehicles.view', vehicle_id=0).replace('/0', '/__ID__'),
             'classic': url_for('fuel.new'),
+            'dgeg': url_for('fork_pt.fuel_prices_api'),
         },
+        'dgegEnabled': dgeg_on,
     }
     return render_template('fork/quick_fill.html', boot=boot)
 
@@ -193,10 +228,35 @@ def api_nearby_stations():
 
     saved = _saved_stations_near(lat, lon, OSM_SEARCH_RADIUS_M)
     result = {'saved': [_station_dict(s, lat, lon) for s in saved],
-              'osm': [], 'osm_status': 'skipped'}
+              'osm': [], 'osm_status': 'skipped', 'dgeg': []}
 
-    # Only ask OSM when no saved station is close enough to be the obvious one.
-    if not any(d['distance_m'] <= SAVED_MATCH_RADIUS_M for d in result['saved']):
+    # DGEG (opt-in): posted prices; saved stations get theirs attached, and
+    # DGEG stations not saved yet are offered like OSM ones.
+    vehicle = None
+    vid = request.args.get('vehicle_id', type=int)
+    if vid:
+        vehicle = next((v for v in current_user.get_all_vehicles() if v.id == vid), None)
+    fuel = dgeg.fuel_for_vehicle(vehicle) if vehicle is not None else None
+    if fuel and dgeg.enabled_for(current_user) and currency_of(vehicle) == 'EUR':
+        found = dgeg.nearby(lat, lon, fuel, OSM_SEARCH_RADIUS_M)
+        for d in result['saved']:
+            match = next((o for o in found if haversine_m(o['lat'], o['lon'], d['lat'], d['lon'])
+                          <= SAME_STATION_RADIUS_M), None)
+            if match:
+                d['price'] = match['price']
+                d['price_stale'] = match['stale']
+        result['dgeg'] = [{
+            'dgeg_id': o['station_id'], 'name': o['name'], 'brand': o['brand'],
+            'address': o['address'], 'city': o['locality'], 'postcode': o['postcode'],
+            'lat': o['lat'], 'lon': o['lon'], 'distance_m': o['distance_m'],
+            'price': o['price'], 'price_stale': o['stale'],
+        } for o in found if not any(
+            haversine_m(o['lat'], o['lon'], s.latitude, s.longitude) <= SAME_STATION_RADIUS_M
+            for s in saved)]
+
+    # Only ask OSM when no saved or DGEG station is close enough to be the obvious one.
+    if not any(d['distance_m'] <= SAVED_MATCH_RADIUS_M for d in result['saved']) \
+            and not result['dgeg']:
         found = nearby_fuel_stations(lat, lon, OSM_SEARCH_RADIUS_M)
         if found is None:
             result['osm_status'] = 'unavailable'
@@ -294,6 +354,8 @@ def api_fill_up():
             station = db.session.get(FuelStation, int(choice['id']))
         elif choice.get('osm'):
             station = _station_from_osm(choice['osm'])
+        elif choice.get('dgeg'):
+            station = _station_from_dgeg(choice['dgeg'])
         elif (choice.get('name') or '').strip():
             station = _station_from_name(choice['name'], lat, lon)
         elif choice.get('auto') and lat is not None:

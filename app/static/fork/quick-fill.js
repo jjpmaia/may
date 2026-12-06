@@ -104,6 +104,7 @@
     var focusable = { odometer: '#qf-odometer', volume: '#qf-volume', price: '#qf-price' }[name];
     if (focusable) setTimeout(function () { $(focusable).focus(); }, 50);
     if (name === 'location') enterLocation();
+    if (name === 'price') applyDgegPrice();
   }
 
   function go(i) {
@@ -125,6 +126,9 @@
     $all('.qf-odo-unit').forEach(function (el) { el.textContent = v.odometer_unit; });
     $('#qf-price').placeholder = v.last_price ? fmt(v.last_price, 3) : '';
     $('#qf-odometer').placeholder = v.last_odometer ? fmt(v.last_odometer, 0) : '';
+    state.dgegHere = null;
+    dgegKey = null;
+    dgegLookup();
   }
 
   function renderVehicles() {
@@ -211,6 +215,46 @@
     b.addEventListener('click', function () { go(current - 1); });
   });
 
+  /* ----------------------------------------------------------------- DGEG */
+  var LITRES_PER_UNIT = { L: 1, gal: 4.54609, us_gal: 3.785411784 };
+  var dgegKey = null;
+
+  function dgegUsable() {
+    var v = state.vehicle;
+    return BOOT.dgegEnabled && v && v.dgeg_fuel && v.currency === 'EUR';
+  }
+
+  // Posted price at the station the phone is at (within 150 m), if any.
+  function dgegLookup() {
+    var p = position();
+    if (!dgegUsable() || !p || !navigator.onLine) return;
+    var key = state.vehicle.id + ':' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3);
+    if (key === dgegKey) return;
+    dgegKey = key;
+    fetch(BOOT.urls.dgeg + '?lat=' + p.lat + '&lon=' + p.lon + '&fuel=' + state.vehicle.dgeg_fuel + '&radius=150',
+          { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : { stations: [] }; })
+      .then(function (d) {
+        var best = (d.stations || []).filter(function (s) { return !s.stale; })[0] || null;
+        state.dgegHere = best ? { name: best.name, price: best.price, updated: best.updated_at, fuel: d.fuel_name } : null;
+        if (steps[current] === 'price') applyDgegPrice();
+      })
+      .catch(function () { /* keep manual entry */ });
+  }
+
+  function applyDgegPrice() {
+    var hint = $('#qf-dgeg-hint');
+    var d = state.dgegHere;
+    if (!d) { hint.textContent = ''; return; }
+    var perUnit = d.price * (LITRES_PER_UNIT[BOOT.volumeUnit] || 1);
+    if (!$('#qf-price').value && !$('#qf-total').value) {
+      $('#qf-price').value = perUnit.toFixed(3);
+      state.priceFromDgeg = true;
+    }
+    hint.textContent = tr('dgegHint', { __P__: perUnit.toFixed(3), __S__: d.name, __D__: d.updated || '' });
+    validate();
+  }
+
   /* ------------------------------------------------------------------ GPS */
   var watchId = null;
 
@@ -228,6 +272,7 @@
         state.fix = fresh;
         setGps(tr('gpsAccuracy', { __M__: Math.round(fresh.accuracy) }));
         onFix();
+        dgegLookup();
       }
     }, function (err) {
       setGps(T.gpsOff);
@@ -351,11 +396,12 @@
     var local = localStations();
     if (!navigator.onLine) { renderStations(local, [], 'offline'); return; }
     renderStations(local, [], 'searching');
-    fetch(BOOT.urls.nearby + '?lat=' + p.lat + '&lon=' + p.lon, { credentials: 'same-origin' })
+    fetch(BOOT.urls.nearby + '?lat=' + p.lat + '&lon=' + p.lon + '&vehicle_id=' + state.vehicle.id,
+          { credentials: 'same-origin' })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (data) {
         if (nearbyFetchedFor !== key) return; // superseded
-        renderStations(data.saved, data.osm, data.osm_status);
+        renderStations(data.saved, data.osm, data.osm_status, data.dgeg);
       })
       .catch(function () { renderStations(local, [], 'unavailable'); });
   }
@@ -384,7 +430,13 @@
     return wrap;
   }
 
-  function renderStations(saved, osm, status) {
+  function priceLabel(o) {
+    if (o.price === undefined || o.price === null) return '';
+    return (o.price * (LITRES_PER_UNIT[BOOT.volumeUnit] || 1)).toFixed(3) + ' €/' + BOOT.volumeLabel +
+      (o.price_stale ? ' (' + T.oldPrice + ')' : '');
+  }
+
+  function renderStations(saved, osm, status, dgegList) {
     var box = $('#qf-stations');
     box.innerHTML = '';
     state.station = null;
@@ -396,8 +448,16 @@
       if (pick) preselected = true;
       box.appendChild(stationOption(
         (s.fav ? '★ ' : '') + s.name,
-        [s.brand, s.distance_m !== undefined ? s.distance_m + ' m' : '', T.saved].filter(Boolean).join(' · '),
+        [s.brand, s.distance_m !== undefined ? s.distance_m + ' m' : '', priceLabel(s), T.saved].filter(Boolean).join(' · '),
         { id: s.id }, pick));
+    });
+    (dgegList || []).forEach(function (o) {
+      var pick = !preselected && o.distance_m <= 80;
+      if (pick) preselected = true;
+      box.appendChild(stationOption(
+        o.name,
+        [o.brand !== o.name ? o.brand : '', o.distance_m + ' m', priceLabel(o), 'DGEG'].filter(Boolean).join(' · '),
+        { dgeg: o }, pick));
     });
     (osm || []).forEach(function (o) {
       var pick = !preselected && o.distance_m <= 80;
@@ -409,7 +469,7 @@
     });
 
     var msg = { searching: T.searching, unavailable: T.osmUnavailable }[status];
-    if (status === 'ok' && !(saved || []).length && !(osm || []).length) msg = T.osmNothing;
+    if (status === 'ok' && !(saved || []).length && !(osm || []).length && !(dgegList || []).length) msg = T.osmNothing;
     if (msg) {
       var p = document.createElement('p');
       p.className = 'text-sm text-gray-500 dark:text-gray-400';
@@ -427,6 +487,7 @@
     var station = null;
     if (choice && choice.id) station = { id: choice.id };
     else if (choice && choice.osm) station = { osm: choice.osm };
+    else if (choice && choice.dgeg) station = { dgeg: choice.dgeg };
     else if (choice && choice.other) {
       var name = $('#qf-other-name').value.trim();
       station = name ? { name: name } : null;

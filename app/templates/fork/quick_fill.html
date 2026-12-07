@@ -82,8 +82,12 @@
         <p id="qf-loc-status" class="text-base text-gray-600 dark:text-gray-400"></p>
         <div id="qf-stations" class="space-y-2" role="radiogroup" aria-label="{{ ft('Station') }}"></div>
         <div id="qf-other" class="hidden">
-            <input id="qf-other-name" type="text" autocomplete="off" placeholder="{{ ft('Station name') }}"
+            <input id="qf-other-name" type="text" autocomplete="off" list="qf-station-names" placeholder="{{ ft('Station name') }}"
                    class="block w-full text-xl py-3 px-4 rounded-xl border-2 border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+            <datalist id="qf-station-names">
+                {% for n in station_names %}<option value="{{ n }}"></option>{% endfor %}
+            </datalist>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ ft('A saved station without a location gets this one.') }}</p>
         </div>
         <div class="grid grid-cols-3 gap-3">
             <button type="button" data-back class="{{ btn_secondary }}">←</button>
@@ -92,12 +96,17 @@
     </section>
 
     {# Done #}
-    <section data-step="done" class="hidden space-y-5 text-center py-6">
-        <div class="text-6xl" aria-hidden="true">✅</div>
+    <section data-step="done" class="hidden space-y-5 text-center py-4">
+        <div class="text-5xl" aria-hidden="true">✅</div>
         <h2 id="qf-done-title" class="text-2xl font-semibold text-gray-900 dark:text-white"></h2>
         <p id="qf-done-text" class="text-lg text-gray-600 dark:text-gray-400"></p>
+        <div id="qf-result" class="text-left"></div>
         <a id="qf-done-vehicle" href="#" class="block {{ btn_primary }}">{{ ft('View vehicle') }}</a>
-        <button type="button" id="qf-again" class="{{ btn_secondary }}">{{ ft('New fill-up') }}</button>
+        <div class="flex gap-3">
+            <div id="qf-done-edit-wrap" class="hidden flex-1"><a id="qf-done-edit" href="#" class="block {{ btn_secondary }}">{{ ft('Edit') }}</a></div>
+            <div class="flex-1"><a id="qf-done-close" href="{{ url_for('main.dashboard') }}" class="block {{ btn_secondary }}">{{ ft('Close') }}</a></div>
+        </div>
+        <button type="button" id="qf-again" class="w-full py-2 text-primary-600 dark:text-primary-400 font-medium">{{ ft('New fill-up') }}</button>
     </section>
 </div>
 

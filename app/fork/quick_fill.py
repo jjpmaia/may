@@ -19,7 +19,7 @@ from flask_login import current_user, login_required
 from app import db
 from app.fork.i18n import ft
 from app.fork.models import ensure_tables, fill_up_location
-from app.fork import dgeg
+from app.fork import dgeg, fill_summary
 from app.fork.money import currency_of
 from app.fork.osm import haversine_m, nearby_fuel_stations
 from app.models import (FuelLog, FuelPriceHistory, FuelStation,
@@ -150,8 +150,13 @@ def _station_from_dgeg(pick):
 
 def _station_from_name(name, lat, lon):
     name = name.strip()[:100]
-    existing = FuelStation.query.filter_by(name=name).first()
+    existing = FuelStation.query.filter(
+        db.func.lower(FuelStation.name) == name.lower()).first()
     if existing:
+        # A station saved before it had coordinates gets the fill-up's
+        # position, so the next quick fill-up finds it by GPS.
+        if existing.latitude is None and lat is not None:
+            existing.latitude, existing.longitude = lat, lon
         return existing
     station = FuelStation(user_id=current_user.id, name=name,
                           latitude=lat, longitude=lon)
@@ -215,7 +220,9 @@ def quick_fill():
         },
         'dgegEnabled': dgeg_on,
     }
-    return render_template('fork/quick_fill.html', boot=boot)
+    names = sorted({s.name for s in FuelStation.query.with_entities(FuelStation.name)
+                    if s.name}, key=str.lower)
+    return render_template('fork/quick_fill.html', boot=boot, station_names=names)
 
 
 @bp.route('/api/stations/nearby')
@@ -290,7 +297,10 @@ def api_fill_up():
             log = db.session.get(FuelLog, row.fuel_log_id)
             if log:
                 return jsonify({'ok': True, 'id': log.id, 'vehicle_id': log.vehicle_id,
-                                'duplicate': True})
+                                'duplicate': True, 'station': log.station,
+                                'edit_url': url_for('fuel.edit', log_id=log.id),
+                                'summary_html': fill_summary.render(
+                                    log, log.vehicle, row.latitude, row.longitude)})
 
     vehicles = {v.id: v for v in current_user.get_all_vehicles()}
     vehicle = vehicles.get(data.get('vehicle_id') if isinstance(data.get('vehicle_id'), int)
@@ -398,4 +408,6 @@ def api_fill_up():
 
     db.session.commit()
     return jsonify({'ok': True, 'id': log.id, 'vehicle_id': vehicle.id,
-                    'station': station.name if station else None})
+                    'station': station.name if station else None,
+                    'edit_url': url_for('fuel.edit', log_id=log.id),
+                    'summary_html': fill_summary.render(log, vehicle, lat, lon)})

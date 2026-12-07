@@ -41,6 +41,7 @@ Alembic migrations.
 | Dashboard: active vehicles by default (toggle to all), totals converted to the account currency at the ECB rate of each record's date | done | maybe |
 | Quick trips: start/end in two taps with time and GPS, fuel and cost from full-tank intervals, route and GPS distance from Dawarich | done | maybe |
 | Portugal (opt-in): legal deadlines (IPO, IUC, insurance) as managed reminders with extra notices; DGEG fuel prices (map, quick fill-up price, saved stations) | done | no (country-specific) |
+| Quick fill-up summary: interval consumption vs the vehicle average, cost per km, cheapest DGEG price within 5 km, month total, next legal deadline | done | maybe |
 
 ## Where fork code lives
 
@@ -72,6 +73,9 @@ Alembic migrations.
   fill-ups and unrecorded readings (it calls `Vehicle._other_fuel_odometers`,
   `_unknown_fuel_reading_dates` and `_has_unknown_reading_between`: check
   them on upstream merges).
+- `app/fork/fill_summary.py` — the summary on the quick fill-up's done step
+  (`fork/fill_summary.html`), built from upstream's `get_consumption` and
+  `get_average_consumption` so the figures match the rest of May.
 - `app/fork/pt.py`, `pt_rules.py`, `dgeg.py` — Portugal, all opt-in. Per
   vehicle "Country of registration" (`fork_vehicle_country`); with PT the
   rules in `pt_rules.py` keep one open reminder per kind (`fork_pt_deadline`)

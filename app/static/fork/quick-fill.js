@@ -601,13 +601,26 @@
     renderDots();
     if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
     $all('section[data-step]').forEach(function (s) { s.classList.toggle('hidden', s.dataset.step !== 'done'); });
+    var box = $('#qf-result');
+    box.innerHTML = '';
     if (result.queued) {
       $('#qf-done-title').textContent = T.queuedTitle;
       $('#qf-done-text').textContent = result.reason === 'auth' ? T.queuedAuthText : T.queuedText;
+      // Offline: what was entered; the averages come once it reaches the server.
+      var tiles = $('#qf-summary').cloneNode(true);
+      tiles.removeAttribute('id');
+      box.appendChild(tiles);
+    } else if (result.summaryHtml) {
+      // Server-rendered (Jinja-escaped) summary of the saved fill-up.
+      $('#qf-done-title').textContent = T.done;
+      $('#qf-done-text').textContent = '';
+      box.innerHTML = result.summaryHtml;
     } else {
       $('#qf-done-title').textContent = T.done;
       $('#qf-done-text').textContent = result.station ? tr('doneStation', { __S__: result.station }) : '';
     }
+    $('#qf-done-edit-wrap').classList.toggle('hidden', !result.editUrl);
+    if (result.editUrl) $('#qf-done-edit').href = result.editUrl;
     $('#qf-done-vehicle').href = BOOT.urls.vehicle.replace('__ID__', state.vehicle.id);
     renderQueue();
   }
@@ -630,7 +643,7 @@
     send(data).then(function (res) {
       btn.disabled = false; btn.textContent = label;
       if (res.status >= 200 && res.status < 300) {
-        done({ station: res.body.station });
+        done({ station: res.body.station, summaryHtml: res.body.summary_html, editUrl: res.body.edit_url });
       } else if (res.status >= 500 || res.status === 0 || res.status === 401) {
         queueIt(res.status === 401 ? 'auth' : 'server');
       } else {

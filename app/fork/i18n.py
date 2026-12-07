@@ -10,6 +10,27 @@ from flask_babel import get_locale
 
 TRANSLATIONS = {
     'pt': {
+        '%(total)s on fuel · 1 fill-up': '%(total)s em combustível · 1 abastecimento',
+        'overdue by 1 day': 'em atraso há 1 dia',
+        'Close': 'Fechar',
+        'Consumption': 'Consumo',
+        'Price': 'Preço',
+        'This month': 'Este mês',
+        '%(distance)s %(unit)s since the last full tank': '%(distance)s %(unit)s desde o último depósito cheio',
+        'Same as your average (%(avg)s)': 'Igual à tua média (%(avg)s)',
+        '%(diff)s %(unit)s above your average (%(avg)s)': '+%(diff)s %(unit)s acima da tua média (%(avg)s)',
+        '%(diff)s %(unit)s below your average (%(avg)s)': '−%(diff)s %(unit)s abaixo da tua média (%(avg)s)',
+        'Partial fill-up: consumption is shown at the next full tank.': 'Abastecimento parcial: o consumo aparece no próximo depósito cheio.',
+        'Consumption is available from the next full tank.': 'O consumo fica disponível a partir do próximo depósito cheio.',
+        'Best price within 5 km.': 'Melhor preço num raio de 5 km.',
+        '%(name)s (%(km)s km) was at %(price)s': '%(name)s (%(km)s km) estava a %(price)s',
+        '%(diff)s/%(unit)s cheaper: %(saving)s on this fill-up': 'Menos %(diff)s/%(unit)s: %(saving)s neste abastecimento',
+        '%(total)s on fuel · %(count)s fill-ups': '%(total)s em combustível · %(count)s abastecimentos',
+        'overdue by %(n)s days': 'em atraso há %(n)s dias',
+        'today': 'hoje',
+        'tomorrow': 'amanhã',
+        'in %(n)s days': 'daqui a %(n)s dias',
+        'A saved station without a location gets this one.': 'Se o posto já estiver guardado sem localização, fica com esta.',
         'Location': 'Localização',
         'Click the map or drag the pin to set the exact spot.':
             'Clica no mapa ou arrasta o pin para marcar o sítio exato.',

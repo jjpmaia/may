@@ -1,0 +1,77 @@
+{# Fork (jjpmaia/may): summary after a quick fill-up. Rendered by app/fork/fill_summary.py. #}
+{% set c = s.consumption %}
+{% set card = 'rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-4 text-left' %}
+{% set muted = 'text-sm text-gray-500 dark:text-gray-400' %}
+<div class="space-y-3" id="qf-summary-server">
+    <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-xl bg-gray-100 dark:bg-gray-800 py-3">
+            <div class="text-xl font-semibold text-gray-900 dark:text-white">{{ s.log.odometer|groupnum }}</div>
+            <div class="{{ muted }}">{{ s.reading_unit }}</div>
+        </div>
+        <div class="rounded-xl bg-gray-100 dark:bg-gray-800 py-3">
+            <div class="text-xl font-semibold text-gray-900 dark:text-white">{{ s.log.volume|groupnum(2) }}</div>
+            <div class="{{ muted }}">{{ s.volume_unit }}{% if s.log.is_full_tank %} · {{ ft('Full') }}{% endif %}</div>
+        </div>
+        <div class="rounded-xl bg-gray-100 dark:bg-gray-800 py-3">
+            <div class="text-xl font-semibold text-gray-900 dark:text-white">{{ s.symbol }} {{ s.log.total_cost|money }}</div>
+            <div class="{{ muted }}">{{ s.symbol }} {{ '%.3f'|format(s.log.price_per_unit or 0) }}/{{ s.volume_unit }}</div>
+        </div>
+    </div>
+    {% if s.log.station %}<p class="{{ muted }} text-center">⛽ {{ s.log.station }}</p>{% endif %}
+
+    <div class="{{ card }}" data-summary="consumption">
+        <h3 class="text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{{ ft('Consumption') }}</h3>
+        {% if c.value is defined %}
+            <p class="text-3xl font-bold text-gray-900 dark:text-white">{{ '%.1f'|format(c.value) }} <span class="text-lg font-medium">{{ c.unit }}</span></p>
+            <p class="{{ muted }}">{{ ft('%(distance)s %(unit)s since the last full tank', distance=c.distance|groupnum, unit=s.reading_unit) }}{% if c.cost_per_distance %} · {{ s.symbol }} {{ '%.3f'|format(c.cost_per_distance) }}/{{ s.reading_unit }}{% endif %}</p>
+            {% if c.average %}
+                {% set tone = {'good': 'text-green-700 dark:text-green-400', 'bad': 'text-amber-700 dark:text-amber-400', 'same': 'text-gray-600 dark:text-gray-300'}[c.tone] %}
+                <p class="mt-1 font-medium {{ tone }}">
+                {%- if c.tone == 'same' -%}
+                    {{ ft('Same as your average (%(avg)s)', avg='%.1f'|format(c.average)) }}
+                {%- elif c.diff > 0 -%}
+                    {{ ft('%(diff)s %(unit)s above your average (%(avg)s)', diff='%.1f'|format(c.diff), unit=c.unit, avg='%.1f'|format(c.average)) }}
+                {%- else -%}
+                    {{ ft('%(diff)s %(unit)s below your average (%(avg)s)', diff='%.1f'|format(-c.diff), unit=c.unit, avg='%.1f'|format(c.average)) }}
+                {%- endif -%}
+                </p>
+            {% endif %}
+        {% elif c.pending == 'partial' %}
+            <p class="text-gray-700 dark:text-gray-300">{{ ft('Partial fill-up: consumption is shown at the next full tank.') }}</p>
+        {% else %}
+            <p class="text-gray-700 dark:text-gray-300">{{ ft('Consumption is available from the next full tank.') }}</p>
+        {% endif %}
+    </div>
+
+    {% if s.price %}
+    <div class="{{ card }}" data-summary="price">
+        <h3 class="text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{{ ft('Price') }}</h3>
+        {% if s.price.cheapest %}
+            <p class="font-medium text-green-700 dark:text-green-400">{{ ft('Best price within 5 km.') }}</p>
+        {% else %}
+            <p class="text-gray-800 dark:text-gray-200">{{ ft('%(name)s (%(km)s km) was at %(price)s', name=s.price.name, km='%.1f'|format(s.price.distance_m / 1000), price=s.symbol ~ ' ' ~ '%.3f'|format(s.price.price)) }}</p>
+            <p class="font-medium text-amber-700 dark:text-amber-400">{{ ft('%(diff)s/%(unit)s cheaper: %(saving)s on this fill-up', diff=s.symbol ~ ' ' ~ '%.3f'|format(s.price.diff), unit=s.volume_unit, saving=s.symbol ~ ' ' ~ s.price.saving|money) }}</p>
+        {% endif %}
+        <p class="text-xs text-gray-400 mt-1">DGEG</p>
+    </div>
+    {% endif %}
+
+    <div class="{{ card }}" data-summary="month">
+        <h3 class="text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{{ ft('This month') }}</h3>
+        <p class="text-gray-800 dark:text-gray-200">{% if s.month.count == 1 %}{{ ft('%(total)s on fuel · 1 fill-up', total=s.symbol ~ ' ' ~ s.month.total|money) }}{% else %}{{ ft('%(total)s on fuel · %(count)s fill-ups', total=s.symbol ~ ' ' ~ s.month.total|money, count=s.month.count) }}{% endif %}</p>
+    </div>
+
+    {% if s.deadline %}
+    <div class="{{ card }}" data-summary="deadline">
+        <p class="font-medium {{ 'text-red-700 dark:text-red-400' if s.deadline.days < 0 else 'text-gray-800 dark:text-gray-200' }}">
+            📅 {{ s.deadline.title }}:
+            {% if s.deadline.days == -1 %}{{ ft('overdue by 1 day') }}
+            {% elif s.deadline.days < 0 %}{{ ft('overdue by %(n)s days', n=-s.deadline.days) }}
+            {% elif s.deadline.days == 0 %}{{ ft('today') }}
+            {% elif s.deadline.days == 1 %}{{ ft('tomorrow') }}
+            {% else %}{{ ft('in %(n)s days', n=s.deadline.days) }}{% endif %}
+            <span class="{{ muted }}">({{ s.deadline.due|format_date }})</span>
+        </p>
+    </div>
+    {% endif %}
+</div>

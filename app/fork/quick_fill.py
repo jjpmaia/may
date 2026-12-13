@@ -302,7 +302,7 @@ def api_fill_up():
                                 'summary_html': fill_summary.render(
                                     log, log.vehicle, row.latitude, row.longitude)})
 
-    vehicles = {v.id: v for v in current_user.get_all_vehicles()}
+    vehicles = {v.id: v for v in current_user.get_writable_vehicles()}
     vehicle = vehicles.get(data.get('vehicle_id') if isinstance(data.get('vehicle_id'), int)
                            else None)
     if vehicle is None:

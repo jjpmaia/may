@@ -362,3 +362,41 @@ class TestSettings:
             'dawarich_url': 'http://dw:3000', 'dawarich_api_key': 'k', 'action': 'test'},
             follow_redirects=True)
         assert 'Connected to Dawarich' in resp.get_data(as_text=True)
+
+
+# ------------------------------------------------------ shared garages (0.49)
+
+class TestGarageViewer:
+    """A read-only garage member must not start or end trips through the
+    fork's JSON endpoints, whose ids upstream's permission guard cannot see."""
+
+    @pytest.fixture
+    def viewer_car(self, app, test_user, car):
+        from app.models import Garage, GarageMember
+        owner = User(username='garage-owner', email='garage-owner@example.com')
+        owner.set_password('Password123!')
+        db.session.add(owner)
+        db.session.flush()
+        garage = Garage(owner_id=owner.id, name='Family')
+        db.session.add(garage)
+        db.session.flush()
+        car.garage = garage
+        db.session.add(GarageMember(garage_id=garage.id, user_id=test_user.id, role='viewer'))
+        db.session.commit()
+        return car, owner
+
+    def test_viewer_cannot_start(self, auth_client, viewer_car):
+        car, _ = viewer_car
+        resp = start(auth_client, car)
+        assert resp.status_code in (302, 403, 404)  # upstream's guard redirects
+        assert Trip.query.filter_by(vehicle_id=car.id).count() == 0
+
+    def test_viewer_cannot_end(self, auth_client, viewer_car):
+        car, owner = viewer_car
+        trip = Trip(vehicle_id=car.id, user_id=owner.id, date=date.today(),
+                    start_odometer=1000, purpose='personal')
+        db.session.add(trip)
+        db.session.commit()
+        resp = post(auth_client, '/fork/trips/api/end', {'trip_id': trip.id, 'odometer': 1100})
+        assert resp.status_code in (403, 404)
+        assert db.session.get(Trip, trip.id).end_odometer is None

@@ -7,11 +7,12 @@
 {% set form_vehicle = preselected[0] if preselected else (vehicles[0] if vehicles else None) %}
 <div class="max-w-2xl mx-auto">
     <div class="mb-6">
-        <a href="{{ url_for('charging.index') }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300">&larr; {{ _('Back to charging sessions') }}</a>
+        <a href="{{ next_url or url_for('charging.index') }}" class="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300">&larr; {{ _('Back to fuel logs') if next_url else _('Back to charging sessions') }}</a>
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white mt-2">{% if session %}{{ _('Edit Charging Session') }}{% else %}{{ _('Log Charging Session') }}{% endif %}</h1>
     </div>
 
     <form method="POST" class="space-y-6">
+        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
             <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
@@ -125,6 +126,23 @@
                     </div>
                 </div>
 
+                <div class="sm:col-span-2 space-y-4">
+                    <input type="hidden" name="charge_flags_present" value="1">
+                    <label class="flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300">
+                        <input type="checkbox" name="is_partial" id="is_partial" {% if session and session.is_partial %}checked{% endif %}
+                               class="mt-1 h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" aria-describedby="partial-charge-help">
+                        <span><span class="font-medium">{{ _('Partial charge') }}</span>
+                        <span id="partial-charge-help" class="mt-1 block text-gray-500 dark:text-gray-400">{{ _('Below your usual reference level. Energy accumulates until the next reference charge; percentages are optional.') }}</span></span>
+                    </label>
+                    <label class="flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300">
+                        <input type="checkbox" name="is_missed" id="is_missed" {% if session and session.is_missed %}checked{% endif %}
+                               class="mt-1 h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" aria-describedby="missed-charge-help">
+                        <span><span class="font-medium">{{ _('Missed charge') }}</span>
+                        <span id="missed-charge-help" class="mt-1 block text-gray-500 dark:text-gray-400">{{ _('An unrecorded charge occurred before this one. Exclude the affected interval from consumption.') }}</span></span>
+                    </label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ _('Leave partial unchecked when you reach your usual reference level. It does not have to be fully charged.') }}</p>
+                </div>
+
                 <!-- Cost Section -->
                 <div class="sm:col-span-2 border-t border-gray-200 dark:border-gray-700 pt-6 mt-2">
                     <h3 class="text-sm font-medium text-gray-900 dark:text-white mb-4">{{ _('Cost') }}</h3>
@@ -154,7 +172,7 @@
         </div>
 
         <div class="flex justify-end space-x-3">
-            <a href="{{ url_for('charging.index') }}"
+            <a href="{{ next_url or url_for('charging.index') }}"
                class="px-4 py-2 border border-gray-300 dark:border-gray-500 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600">
                 {{ _('Cancel') }}
             </a>

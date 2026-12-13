@@ -129,6 +129,9 @@ class User(UserMixin, db.Model):
     api_key = db.Column(db.String(64), unique=True, index=True)
     api_key_created_at = db.Column(db.DateTime)
 
+    # OpenID Connect subject this account is linked to (issuer is fixed per instance)
+    oidc_sub = db.Column(db.String(255), unique=True, index=True)
+
     show_net_cost_per_distance = db.Column(db.Boolean, default=False, nullable=False)
 
     # Menu preferences
@@ -211,16 +214,29 @@ class User(UserMixin, db.Model):
 
     def get_all_vehicles(self):
         """Get all vehicles user has access to (owned + explicitly shared + instance-shared), sorted by make/model"""
-        owned = list(self.owned_vehicles.all())
-        shared = list(self.shared_vehicles)
-        instance_shared = Vehicle.query.filter_by(is_shared=True).all()
-        seen = set()
-        unique = []
-        for v in owned + shared + instance_shared:
-            if v.id not in seen:
-                seen.add(v.id)
-                unique.append(v)
-        return sorted(unique, key=lambda v: (v.make or '', v.model or '', v.name or ''))
+        from sqlalchemy import and_, or_
+        legacy = and_(Vehicle.garage_id.is_(None), or_(
+            Vehicle.owner_id == self.id, Vehicle.is_shared.is_(True),
+            Vehicle.shared_users.any(User.id == self.id)))
+        grouped = (Vehicle.garage_id.isnot(None) if self.is_admin else
+                   Vehicle.garage.has(or_(Garage.owner_id == self.id,
+                       Garage.members.any(GarageMember.user_id == self.id))))
+        return Vehicle.query.filter(or_(legacy, grouped)).order_by(
+            Vehicle.make, Vehicle.model, Vehicle.name, Vehicle.id).all()
+
+    def can_write_vehicle(self, vehicle):
+        if self.is_admin:
+            return True
+        if vehicle.garage_id:
+            return vehicle.garage.role_for(self) in ('owner', 'editor')
+        return vehicle.owner_id == self.id or vehicle.is_shared or self in vehicle.shared_users.all()
+
+    def get_writable_vehicles(self):
+        return [v for v in self.get_all_vehicles() if self.can_write_vehicle(v)]
+
+    def get_garages(self):
+        return [garage for garage in Garage.query.order_by(Garage.name, Garage.id).all()
+                if garage.can_access(self)]
 
     def generate_reset_token(self):
         """Generate a password reset token valid for 1 hour"""
@@ -274,6 +290,10 @@ class Vehicle(db.Model):
     make = db.Column(db.String(50))
     model = db.Column(db.String(50))
     year = db.Column(db.Integer)
+
+    garage_id = db.Column(db.Integer, db.ForeignKey('garages.id'), nullable=True, index=True)
+    custodian = db.Column(db.String(100), nullable=True)
+    garage = db.relationship('Garage', backref=db.backref('vehicles', lazy='dynamic'))
 
     # Identification
     registration = db.Column(db.String(20))
@@ -359,6 +379,8 @@ class Vehicle(db.Model):
         Used to refuse a ``tracking_unit`` change that would silently
         reinterpret existing readings — 50 miles becoming 50 hours.
         """
+        if self.odometer_readings.first() is not None:
+            return True
         if self.fuel_logs.first() is not None:
             return True
         if self.trips.filter(Trip.end_odometer.isnot(None)).first() is not None:
@@ -846,7 +868,8 @@ class Vehicle(db.Model):
                      .filter(TireSet.vehicle_id == self.id)
                      .scalar()) or 0
 
-        return max(fuel_odo, trip_odo, charge_odo, expense_odo, tread_odo)
+        manual_odo = db.session.query(db.func.max(OdometerReading.reading)).filter_by(vehicle_id=self.id).scalar() or 0
+        return max(fuel_odo, trip_odo, charge_odo, expense_odo, tread_odo, manual_odo)
 
     def get_fitted_tire_set(self):
         """The tire set currently on this vehicle, or None (#293)."""
@@ -863,38 +886,102 @@ class Vehicle(db.Model):
         """Total energy delivered across all charging sessions (kWh)."""
         return sum(s.kwh_added for s in self.charging_sessions.all() if s.kwh_added) or 0
 
-    def get_average_charging_consumption(self, distance_unit=None):
-        """Mean energy consumption between the first and last charging sessions
-        that have odometer readings.
+    def _charging_consumption_segments(self):
+        """Completed reference-charge spans, with partial energy accumulated.
 
-        Returns kWh per 100 distance units in ``distance_unit`` (falls back to
-        the vehicle's odometer unit). Mirrors the fill-to-fill approach used
-        for fuel: needs at least two anchor sessions with odometers, and sums
-        every charge in between.
-
-        Charging is rare on hours-tracked machinery but not impossible —
-        electric plant exists — so the same rule applies as for fuel: an
-        hours-tracked vehicle gets kWh per 100 engine hours and
-        ``distance_unit`` is ignored (issue #323).
+        The opening purchase predates the driving span and is excluded. Missed
+        charges, unknown energy/readings and non-increasing spans cannot yield
+        a trustworthy consumption figure. Other completed spans remain usable.
+        As with fuel, a missing reading on an endpoint day is ambiguous, so
+        every span touching that date is excluded rather than guessed.
         """
-        sessions = (self.charging_sessions
-                    .filter(ChargingSession.odometer.isnot(None))
-                    .order_by(ChargingSession.odometer)
-                    .all())
-        if len(sessions) < 2:
+        import math
+        from bisect import bisect_left
+        from itertools import groupby
+        rows = self.charging_sessions.order_by(
+            ChargingSession.date, ChargingSession.id).all()
+
+        def has_reading(row):
+            return row.odometer is not None and math.isfinite(row.odometer) and row.odometer >= 0
+
+        ordered = []
+        ambiguous_dates = set()
+        for day, entries in groupby(rows, key=lambda row: row.date):
+            entries = list(entries)
+            timed = [row for row in entries if row.start_time is not None]
+            if timed and len(timed) == len(entries):
+                entries.sort(key=lambda row: (row.start_time, row.id))
+                if len({row.start_time for row in entries}) != len(entries):
+                    ambiguous_dates.add(day)
+            else:
+                # Preserve odometer ordering for legacy date-only records.
+                # Mixing timed and untimed sessions cannot establish their
+                # chronology, so every interval touching that day is unsafe.
+                if timed:
+                    ambiguous_dates.add(day)
+                entries.sort(key=lambda row: (row.odometer if has_reading(row) else math.inf, row.id))
+            ordered.extend(entries)
+        rows = ordered
+        known = [row for row in rows if has_reading(row)]
+        if sum(not row.is_partial for row in known) < 2:
             return None
-        first_odo, last_odo = sessions[0].odometer, sessions[-1].odometer
-        raw_distance = last_odo - first_odo
-        if raw_distance <= 0:
+        unknown_dates = sorted(ambiguous_dates | {row.date for row in rows if not has_reading(row)})
+        segments = []
+        start = None
+        energy = 0.0
+        invalid = False
+        previous_reading = None
+        for row in known:
+            if start is None:
+                if not row.is_partial:
+                    start = row
+                    previous_reading = row.odometer
+                continue
+            if row.odometer < previous_reading:
+                invalid = True
+            previous_reading = row.odometer
+            if row.is_missed:
+                invalid = True
+            if row.kwh_added is None or not math.isfinite(row.kwh_added) or row.kwh_added < 0:
+                invalid = True
+            else:
+                energy += row.kwh_added
+            if not row.is_partial:
+                index = bisect_left(unknown_dates, start.date)
+                unknown = index < len(unknown_dates) and unknown_dates[index] <= row.date
+                distance = row.odometer - start.odometer
+                if not invalid and not unknown and distance > 0 and energy > 0:
+                    segments.append((row.id, distance, energy))
+                # A completed reference starts a clean future span even if the
+                # one ending here contained an unrecorded charge.
+                start, energy, invalid = row, 0.0, False
+        return segments
+
+    def _charging_consumption_value(self, distance, energy, distance_unit=None):
+        if not self.tracks_hours():
+            distance = _distance_in(distance, self.get_effective_odometer_unit(),
+                                    distance_unit or self.get_effective_odometer_unit())
+        return energy / distance * 100 if distance > 0 else None
+
+    def get_charging_consumption_by_id(self, distance_unit=None):
+        """Consumption for each valid closing reference charge, computed once."""
+        return {end_id: self._charging_consumption_value(distance, energy, distance_unit)
+                for end_id, distance, energy in (self._charging_consumption_segments() or [])}
+
+    def get_average_charging_consumption(self, distance_unit=None):
+        """Distance-weighted kWh/100 units across completed, valid spans.
+
+        Partial charges after the last reference do not change this figure.
+        Cost and energy totals, latest readings and cost-distance denominators
+        still use all records. SoC percentages are never required or inferred.
+        Hours-tracked machinery retains kWh per 100 engine hours.
+        """
+        segments = self._charging_consumption_segments()
+        if not segments:
             return None
-        total_kwh = sum(s.kwh_added for s in sessions if s.kwh_added) or 0
-        if total_kwh <= 0:
-            return None
-        if self.tracks_hours():
-            return (total_kwh / raw_distance) * 100
-        target = distance_unit or self.get_effective_odometer_unit()
-        distance = _distance_in(raw_distance, self.get_effective_odometer_unit(), target)
-        return (total_kwh / distance) * 100 if distance > 0 else None
+        return self._charging_consumption_value(
+            sum(distance for _, distance, _ in segments),
+            sum(energy for _, _, energy in segments), distance_unit)
 
     def get_cost_per_kwh(self):
         """Average cost per kWh across all charging sessions with data."""
@@ -979,13 +1066,14 @@ class Vehicle(db.Model):
         # electric vehicle logs charging sessions and trips, never fuel (#412).
         dated = [(log.date, log.odometer) for log in
                  self.fuel_logs.filter(FuelLog.recorded_odometer_filter()).all()]
+        dated += [(row.date, row.reading) for row in self.odometer_readings.all()]
         dated += [(session.date, session.odometer) for session in
                   self.charging_sessions.filter(ChargingSession.odometer.isnot(None),
                                                 ChargingSession.odometer > 0).all()]
         for trip in self.trips.all():
             dated += [(trip.date, value) for value in (trip.start_odometer, trip.end_odometer)
                       if value is not None and value > 0]
-        dated = sorted((day, reading) for day, reading in dated if day is not None)
+        dated = sorted((day, reading) for day, reading in dated if day is not None and day <= today)
 
         # Baseline: last odometer reading before this period, else the first in it
         before = [reading for day, reading in dated if day < period_start]
@@ -1034,6 +1122,8 @@ class Vehicle(db.Model):
             'secondary_fuel_type': self.secondary_fuel_type,
             'tank_capacity': self.tank_capacity,
             'starting_odometer': self.starting_odometer,
+            'custodian': self.custodian,
+            'garage_id': self.garage_id,
             'is_active': self.is_active,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'stats': {
@@ -1116,7 +1206,7 @@ class FuelLog(db.Model):
 
     fuel_type = db.Column(db.String(20), nullable=True)  # overrides vehicle primary; set when vehicle has secondary fuel type
     # Fuel grade for this fill-up: 'e10' or 'e5' for petrol (#268),
-    # 'standard' or 'premium' for diesel (#445). Consumption ignores it.
+    # 'standard', 'premium' or 'hvo100' for diesel (#445, #443). Consumption ignores it.
     fuel_grade = db.Column(db.String(10), nullable=True)
     # Distance run on this fuel since the previous fill-up of the same fuel,
     # in the vehicle's odometer unit. Only bi-fuel vehicles need it (#221).
@@ -1514,6 +1604,7 @@ VEHICLE_SPEC_TYPES = [
 EXPENSE_CATEGORIES = [
     ('maintenance', _l('Maintenance')),
     ('repairs', _l('Repairs')),
+    ('parts', _l('Spare Parts')),  # #441
     ('tires', _l('Tires')),  # #446
     ('inspection', _l('Inspection')),
     ('insurance', _l('Insurance')),
@@ -1622,9 +1713,12 @@ PETROL_GRADES = [
 ]
 
 #: Diesel grades (#445). Codes stay short: fuel_logs.fuel_grade is 10 wide.
+#: HVO100 is renewable diesel (hydrotreated vegetable oil) sold for diesel
+#: engines approved to run on it (#443).
 DIESEL_GRADES = [
     ('standard', _l('Standard diesel')),
     ('premium', _l('Premium diesel')),
+    ('hvo100', _l('HVO100 (renewable diesel)')),
 ]
 
 #: The grades each fuel can record; a fill-up of any other fuel has none.
@@ -1636,13 +1730,14 @@ FUEL_GRADES = PETROL_GRADES + DIESEL_GRADES
 #: Compact grade names for lists, where the fuel is already shown beside it.
 FUEL_GRADE_SHORT_LABELS = {
     'e10': 'E10', 'e5': 'E5',
-    'standard': _l('Standard'), 'premium': _l('Premium'),
+    'standard': _l('Standard'), 'premium': _l('Premium'), 'hvo100': 'HVO100',
 }
 
 #: Grade -> the station price series it is filed under, when not the base fuel.
 PREMIUM_PRICE_SERIES = {
     ('petrol', 'e5'): 'petrol_premium',
     ('diesel', 'premium'): 'diesel_premium',
+    ('diesel', 'hvo100'): 'diesel_hvo100',
 }
 
 #: Station price series that are a grade of a fuel rather than a fuel. The UK
@@ -1650,6 +1745,7 @@ PREMIUM_PRICE_SERIES = {
 PRICE_SERIES_LABELS = {
     'petrol_premium': _l('E5 (super unleaded)'),
     'diesel_premium': _l('Premium diesel'),
+    'diesel_hvo100': _l('HVO100 (renewable diesel)'),
 }
 
 
@@ -2358,6 +2454,8 @@ class ChargingSession(db.Model):
     odometer = db.Column(db.Float)
 
     kwh_added = db.Column(db.Float)  # Energy added in kWh
+    is_partial = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    is_missed = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     start_soc = db.Column(db.Integer)  # Start state of charge (%)
     end_soc = db.Column(db.Integer)  # End state of charge (%)
 
@@ -2377,6 +2475,12 @@ class ChargingSession(db.Model):
     # Relationships
     user = db.relationship('User', backref=db.backref('charging_sessions', lazy='dynamic'))
 
+    def get_consumption(self, distance_unit=None):
+        """kWh/100 units for this completed interval, otherwise unavailable."""
+        if self.is_partial:
+            return None
+        return self.vehicle.get_charging_consumption_by_id(distance_unit).get(self.id)
+
     def to_dict(self):
         """Serialize charging session to dictionary for API"""
         return {
@@ -2387,6 +2491,8 @@ class ChargingSession(db.Model):
             'end_time': self.end_time.isoformat() if self.end_time else None,
             'odometer': self.odometer,
             'kwh_added': self.kwh_added,
+            'is_partial': self.is_partial,
+            'is_missed': self.is_missed,
             'start_soc': self.start_soc,
             'end_soc': self.end_soc,
             'cost_per_kwh': self.cost_per_kwh,
@@ -2819,3 +2925,51 @@ class TireMeasurement(db.Model):
     def to_dict(self, export_order):
         return dict(measured_date=self.measured_date.isoformat(), depth_mm=self.depth_mm,
                     odometer=self.odometer, position=self.position, order=export_order)
+
+
+class Garage(db.Model):
+    __tablename__ = 'garages'
+    id = db.Column(db.Integer, primary_key=True)
+    identity = db.Column(db.String(36), unique=True, nullable=False, default=lambda: uuid4().hex)
+    owner_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    owner = db.relationship('User')
+    members = db.relationship('GarageMember', backref='garage', cascade='all, delete-orphan')
+
+    def role_for(self, user):
+        if user.is_admin or self.owner_id == user.id:
+            return 'owner'
+        return next((m.role for m in self.members if m.user_id == user.id), None)
+
+    def can_access(self, user):
+        return self.role_for(user) is not None
+
+    def can_manage(self, user):
+        return self.role_for(user) == 'owner'
+
+
+class GarageMember(db.Model):
+    __tablename__ = 'garage_members'
+    garage_id = db.Column(db.Integer, db.ForeignKey('garages.id'), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), primary_key=True)
+    role = db.Column(db.String(10), nullable=False, default='viewer')
+    user = db.relationship('User', backref=db.backref('garage_memberships', cascade='all, delete-orphan'))
+    __table_args__ = (db.CheckConstraint("role IN ('viewer', 'editor')", name='valid_garage_role'),)
+
+
+class OdometerReading(db.Model):
+    __tablename__ = 'odometer_readings'
+    id = db.Column(db.Integer, primary_key=True)
+    vehicle_id = db.Column(db.Integer, db.ForeignKey('vehicles.id'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    user = db.relationship('User', backref='odometer_readings')
+    date = db.Column(db.Date, nullable=False)
+    reading = db.Column(db.Float, nullable=False)
+    notes = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    vehicle = db.relationship('Vehicle', backref=db.backref('odometer_readings', lazy='dynamic', cascade='all, delete-orphan'))
+    __table_args__ = (db.CheckConstraint('reading >= 0', name='valid_odometer_reading'),)
+
+    def to_dict(self):
+        return {'date': self.date.isoformat(), 'reading': self.reading, 'notes': self.notes}

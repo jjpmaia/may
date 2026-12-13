@@ -1,5 +1,7 @@
+from app.services.garage_access import selected_vehicles
 import os
 import uuid
+from urllib.parse import urlsplit, parse_qs
 from datetime import datetime
 from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app
 from flask_login import login_required, current_user
@@ -33,22 +35,79 @@ def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
+def _parse_iso_date(value):
+    """A yyyy-mm-dd query value as a date, or None if missing or malformed."""
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').date() if value else None
+    except ValueError:
+        return None
+
+
+def fuel_return_url():
+    """Carry list context through an edit, accepting only the local fuel list."""
+    target = request.form.get('next') if request.method == 'POST' else request.args.get('next')
+    if not target:
+        return None
+    try:
+        parts = urlsplit(target)
+    except ValueError:
+        return None
+    if parts.scheme or parts.netloc or parts.path != url_for('fuel.index'):
+        return None
+    query = parse_qs(parts.query)
+    values = {key: query[key][0] for key in ('vehicle', 'from', 'to') if key in query}
+    # A stable row anchor also works when JavaScript/storage is unavailable.
+    anchor = parts.fragment
+    if not (anchor.startswith(('fuel-log-', 'charging-session-')) and anchor.rsplit('-', 1)[-1].isdigit()):
+        anchor = None
+    return url_for('fuel.index', **values, _anchor=anchor)
+
+
 @bp.route('/')
 @login_required
 def index():
-    vehicles = current_user.get_all_vehicles()
+    vehicles = selected_vehicles(current_user)
     vehicle_ids = [v.id for v in vehicles]
 
-    # Get all fuel logs for user's vehicles
-    logs = FuelLog.query.filter(
-        FuelLog.vehicle_id.in_(vehicle_ids)
-    ).order_by(FuelLog.date.desc(), FuelLog.odometer.desc()).all()
+    # Optional filters (#452): one vehicle and/or a date range. A vehicle the
+    # user cannot see is ignored rather than revealing anything about it.
+    vehicle_filter = request.args.get('vehicle', type=int)
+    if vehicle_filter not in vehicle_ids:
+        vehicle_filter = None
+    period_from = _parse_iso_date(request.args.get('from'))
+    period_to = _parse_iso_date(request.args.get('to'))
+    if period_from and period_to and period_from > period_to:
+        period_from, period_to = period_to, period_from
+    shown_ids = [vehicle_filter] if vehicle_filter else vehicle_ids
+    filtered = bool(vehicle_filter or period_from or period_to)
 
-    # #175 — also surface charging sessions on this page when the user has EVs
+    def _in_period(query, column):
+        if period_from:
+            query = query.filter(column >= period_from)
+        if period_to:
+            query = query.filter(column <= period_to)
+        return query
+
+    # Get all fuel logs for user's vehicles
+    logs = _in_period(FuelLog.query.filter(
+        FuelLog.vehicle_id.in_(shown_ids)
+    ), FuelLog.date).order_by(FuelLog.date.desc(), FuelLog.odometer.desc()).all()
+
+    # #175 — also surface charging sessions on this page when the user has EVs.
+    # Same-day sessions are ordered by odometer, as on the charging page (#457).
     from app.models import ChargingSession
-    charging_sessions = ChargingSession.query.filter(
-        ChargingSession.vehicle_id.in_(vehicle_ids)
-    ).order_by(ChargingSession.date.desc()).all() if vehicle_ids else []
+    charging_sessions = _in_period(ChargingSession.query.filter(
+        ChargingSession.vehicle_id.in_(shown_ids)
+    ), ChargingSession.date).order_by(
+        ChargingSession.date.desc(), ChargingSession.odometer.desc()
+    ).all() if shown_ids else []
+
+    # Totals for what is listed (#452)
+    totals = {
+        'count': len(logs),
+        'volume': sum(log.volume or 0 for log in logs),
+        'cost': sum(log.total_cost or 0 for log in logs),
+    }
 
     # Sales tax paid per calendar year (#225): businesses reclaim it annually,
     # so the yearly total is what the page needs to show. Only years with tax
@@ -65,6 +124,11 @@ def index():
     return render_template('fuel/index.html',
                            logs=logs,
                            vehicles=vehicles,
+                           vehicle_filter=vehicle_filter,
+                           period_from=period_from,
+                           period_to=period_to,
+                           filtered=filtered,
+                           totals=totals,
                            sales_tax_by_year=sales_tax_by_year,
                            charging_sessions=charging_sessions)
 
@@ -72,7 +136,7 @@ def index():
 @bp.route('/new', methods=['GET', 'POST'])
 @login_required
 def new():
-    vehicles = current_user.get_all_vehicles()
+    vehicles = current_user.get_writable_vehicles()
 
     if not vehicles:
         flash(_('Please add a vehicle first'), 'info')
@@ -240,7 +304,8 @@ def new():
 @login_required
 def edit(log_id):
     log = db.get_or_404(FuelLog, log_id)
-    vehicles = current_user.get_all_vehicles()
+    vehicles = current_user.get_writable_vehicles()
+    next_url = fuel_return_url()
 
     # Check access
     if log.vehicle not in vehicles:
@@ -262,7 +327,7 @@ def edit(log_id):
                     request.form.get(field), label, max_value=maximum)
                 if err:
                     flash(err, 'error')
-                    return redirect(url_for('fuel.edit', log_id=log.id))
+                    return redirect(url_for('fuel.edit', log_id=log.id, next=next_url))
             if values['volume'] and values['total_cost'] is not None:
                 derived_price, err = validate_positive_number(
                     round(values['total_cost'] / values['volume']
@@ -270,7 +335,7 @@ def edit(log_id):
                     'Price per unit', max_value=MAX_PRICE_PER_UNIT)
                 if err:
                     flash(err, 'error')
-                    return redirect(url_for('fuel.edit', log_id=log.id))
+                    return redirect(url_for('fuel.edit', log_id=log.id, next=next_url))
 
         # Capture old values before updating for price history sync
         old_price = log.price_per_unit
@@ -287,7 +352,7 @@ def edit(log_id):
         if err:
             db.session.rollback()
             flash(err, 'error')
-            return redirect(url_for('fuel.edit', log_id=log.id))
+            return redirect(url_for('fuel.edit', log_id=log.id, next=next_url))
         log.odometer = reading or 0
         log.odometer_confirmed = reading is not None
         log.volume = parse_decimal(request.form.get('volume')) if request.form.get('volume') else None
@@ -382,6 +447,9 @@ def edit(log_id):
         db.session.commit()
         flash(_('Fuel log updated successfully'), 'success')
 
+        if next_url:
+            return redirect(next_url)
+
         # Redirect back to vehicle page if we came from there (#283)
         if request.form.get('return_to') == 'vehicle':
             return redirect(url_for('vehicles.view', vehicle_id=log.vehicle_id))
@@ -395,6 +463,7 @@ def edit(log_id):
     ).all()
 
     return render_template('fuel/form.html',
+                           next_url=next_url,
                            log=log,
                            vehicles=vehicles,
                            stations=stations,
@@ -501,7 +570,7 @@ def quick():
     """Quick entry mode - simplified single-screen fuel entry for mobile"""
     from app.models import FuelStation
 
-    vehicles = current_user.get_all_vehicles()
+    vehicles = current_user.get_writable_vehicles()
 
     if not vehicles:
         flash(_('Please add a vehicle first'), 'info')

@@ -38,6 +38,7 @@ Named after James May, completing the trio of Top Gear presenters (alongside [Cl
 - **⛽ Favorite Stations**: Save and quickly select your preferred fuel stations
 - **👥 Multi-User**: Share vehicles between family members or team members
 - **🔐 User Roles**: Give each account full access, fuel-and-charging only, or read-only
+- **🔑 Single Sign-On**: Sign in through any OpenID Connect provider (Pocket ID, Authelia, Authentik, Keycloak), with optional admin rights from a provider group
 - **📊 Analytics Dashboard**: View spending trends and consumption statistics with interactive charts
 - **📎 Attachment Support**: Upload receipts and documents to fuel logs and expenses
 - **📄 PDF Reports**: Generate comprehensive vehicle reports for record-keeping, optionally with receipt images attached
@@ -54,6 +55,42 @@ Named after James May, completing the trio of Top Gear presenters (alongside [Cl
 - **🏠 Home Assistant Integration**: Create sensors and automations for your vehicles
 - **📆 Calendar Subscription**: Subscribe to reminders in Apple Calendar, Google Calendar, Outlook
 - **🐳 Docker Ready**: Easy self-hosting via Docker
+
+## Garages and mileage history
+
+Use **Manage garages** above the dashboard to create a household or work garage.
+Add existing May users as **Read-only** or **Editor**, then assign vehicles.
+Garage owners and app admins manage members and vehicle assignments. Account
+roles still apply: a read-only account cannot gain editing rights through a
+garage. Select a garage to filter dashboard totals, charts and vehicle-data
+lists; backups continue to include all vehicles you can access.
+
+Existing vehicles stay **Ungrouped** after upgrading. Their ownership and sharing
+are unchanged. Once assigned, garage membership controls access instead of the
+stored vehicle sharing settings. Moving a vehicle back to Ungrouped restores
+those settings. A garage must be empty before deletion, and ownership must be
+transferred before its owner's account can be deleted. An optional **Custodian**
+name on a vehicle can identify a family member who does not use May.
+
+On a vehicle page, open **Mileage history** to record a dated meter reading
+without making up a fill-up or trip. The cumulative chart combines recorded
+sources, using each day's highest reading. Weekly and monthly views are
+**estimates**, distributing each observed increase evenly between reading dates;
+decreasing spans are excluded. Values use the vehicle's distance or engine-hour
+unit. Manual readings update the latest reading and annual mileage tracking;
+they do not change fill-to-fill consumption or running-cost distance rules.
+
+**Export summary as PNG/JPEG** downloads a shareable image from the vehicle page.
+Image summaries require vehicle access. Uploaded files for garage vehicles also
+follow garage membership. Existing upload URLs for ungrouped vehicles retain
+their previous behaviour. You can send a downloaded summary image to relatives
+without giving them an account. Existing PDF reports remain available.
+
+JSON and full ZIP backups include garages, custodians and manual readings.
+When restoring into another account or instance, garage membership metadata is
+retained in the export but is **not automatically granted** to local accounts:
+review and add members after restoration. Existing garage memberships are not
+rewritten when merging into an already present vehicle.
 
 ## 📦 Installation
 
@@ -178,7 +215,21 @@ in `.env` has no effect — edit `docker-compose.yml` instead.
 | `TAILWIND_ASSET_URL` | Local Tailwind Play CDN JS path | `/static/vendor/tailwindcss.js` |
 | `TAILWIND_CDN_URL` | Tailwind CDN fallback URL | `https://cdn.tailwindcss.com` |
 | `HTMX_CDN_URL` | HTMX CDN URL | `https://unpkg.com/htmx.org@1.9.10` |
-| `ALLOW_SELFHOSTED_WEBHOOK` | Allow application to send webhooks in the same network | `0` (`Disabled`) |
+| `ALLOW_SELFHOSTED_WEBHOOK` | Allow ntfy/webhook receivers on a trusted private LAN; see [Security](SECURITY.md) | `0` (`Disabled`) |
+| `OIDC_ISSUER` | OpenID Connect issuer URL; with client id and secret set, enables "Sign in with SSO" | unset |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Client credentials registered at the provider | unset |
+| `OIDC_SCOPES` | Scopes requested | `openid email profile` |
+| `OIDC_PROVIDER_NAME` | Button label: "Sign in with …" | `SSO` |
+| `OIDC_REDIRECT_URI` | Exact callback URL, needed behind a TLS-terminating proxy | `<host>/auth/oidc/callback` |
+| `OIDC_AUTO_CREATE` | Create an account on first SSO sign-in | `true` |
+| `OIDC_LINK_BY_EMAIL` | Link an existing account on its first SSO sign-in by verified email. Only safe when you trust every account holder (see below) | `false` |
+| `OIDC_ADMIN_GROUP` | Group that makes a user admin (synced every sign-in); add `groups` to `OIDC_SCOPES` | unset |
+| `OIDC_GROUPS_CLAIM` | Claim holding the user's groups | `groups` |
+| `OIDC_DISABLE_PASSWORD_LOGIN` | Hide and refuse username/password sign-in and self-registration; SSO sign-in still creates accounts while `OIDC_AUTO_CREATE` is on. Have existing users link SSO in Settings first: once it's on, unlinked accounts can't sign in unless `OIDC_LINK_BY_EMAIL` is on | `false` |
+
+The other `OIDC_*` settings only take effect when `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are all set; without them SSO is off and `OIDC_DISABLE_PASSWORD_LOGIN` does nothing.
+
+SSO accounts are matched on the provider's `sub`. To link an existing account, sign in with your password and use **Settings → Account & Security → Link**. An SSO sign-in whose email matches an unlinked account is refused, because with self-registration open someone could register that address first and keep its password. `OIDC_LINK_BY_EMAIL=true` links on first sign-in instead, and only when the provider marks the email as verified. May does not verify the email on an account: anyone who can register, or any existing user (who can change their own email in Settings), can put someone else's address on an account they control and keep its password after the link. Turn it on only for an instance where you trust every account holder, such as a household, and keep self-registration off.
 
 By default, Tailwind loads from `app/static/vendor/tailwindcss.js` and falls back to the CDN URL if the local asset is missing.
 
@@ -267,6 +318,10 @@ Log charging sessions for electric and plug-in hybrid vehicles:
 - Energy added in kWh, state of charge at each end, and cost — the total is worked out from the price per kWh where you do not enter it yourself
 - Charger type, location and network, so home and public charging can be told apart
 - The list is ordered by date, most recent first; sessions sharing a date are ordered by their odometer reading, so the most recent charge sits at the top. This matters most on a plug-in hybrid, which may be charged several times in a day
+
+Consumption uses completed intervals between charges at your usual reference level, which does not need to be a full battery. Mark lower charges as **Partial charge**: their energy accumulates until the next reference charge. A run of partial charges does not extend the completed average. Mark **Missed charge** on the first recorded session after an unrecorded charge; the affected interval is excluded, and subsequent complete intervals can count again. State-of-charge percentages are optional. For same-day sessions, recorded start times determine the calculation order. Date-only records retain odometer ordering; mixed timed/untimed sessions or duplicate times make intervals touching that day ambiguous and exclude them from consumption.
+
+The first charge establishes the starting reading; its energy belongs before the measured interval. Consumption figures may therefore change after upgrading to v0.50.0, correcting earlier averages that included this opening energy. All recorded kWh, costs, readings and files remain intact. Historical sessions start with both annotations unchecked; edit partial or missed sessions where needed. Existing API clients and old backups can omit the new flags.
 
 ### Expenses
 Categorize all vehicle-related costs:
@@ -424,7 +479,11 @@ curl -H "Authorization: Bearer may_your_api_key" \
 ```
 
 Vehicles, fuel logs, expenses, trips, and charging sessions can all be read and
-created through the API. See the API documentation at `/api/docs` when logged in.
+created through the API. Tire sets can be managed too: create and edit sets,
+fit them to an axle and take them off (`POST /api/v1/tire-sets/{id}/fit` and
+`/remove`), correct fitting records, and record tread depth readings, under the
+same rules as the web pages. See the API documentation at `/api/docs` when
+logged in.
 
 ## 🔗 Integrations
 
@@ -579,6 +638,21 @@ A new catalogue is not offered until the language is registered:
 - WeasyPrint requires system dependencies on some platforms
 - On Ubuntu/Debian: `apt-get install libpango-1.0-0 libpangocairo-1.0-0`
 - On macOS: `brew install pango`
+
+## Security and vulnerability reports
+
+Report suspected vulnerabilities through a [GitHub issue](https://github.com/dannymcc/may/issues/new),
+using a title beginning with **Security:**. Issues are public: include the May
+version, affected feature and a high-level impact description, and omit secrets,
+private contact details, production data and live exploit payloads.
+See [SECURITY.md](SECURITY.md) for reporting guidance and the support policy.
+
+ntfy and webhook URLs must point directly to their receiver; redirects are not
+followed. Public receivers work with the default configuration. For a trusted
+private LAN receiver, explicitly set `ALLOW_SELFHOSTED_WEBHOOK=1`; loopback and
+link-local addresses remain blocked. These notifications connect directly,
+without environment HTTP(S) proxies. ntfy tokens require HTTPS. Existing settings
+are preserved when updating; see [SECURITY.md](SECURITY.md) for the network policy.
 
 ## 🤝 Contributing
 

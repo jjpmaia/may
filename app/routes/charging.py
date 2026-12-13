@@ -1,9 +1,11 @@
+from app.services.garage_access import selected_vehicles
 from datetime import datetime
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
 from flask_babel import gettext as _
 from app import db
 from app.utils import parse_decimal
+from app.routes.fuel import fuel_return_url
 from app.models import Vehicle, ChargingSession, CHARGER_TYPES
 
 def _soc_input(field):
@@ -33,7 +35,7 @@ bp = Blueprint('charging', __name__, url_prefix='/charging')
 @login_required
 def index():
     """List all charging sessions"""
-    vehicles = current_user.get_all_vehicles()
+    vehicles = selected_vehicles(current_user)
     vehicle_ids = [v.id for v in vehicles]
 
     # Only show vehicles that can charge (EVs, hybrids, plug-in hybrids)
@@ -57,6 +59,8 @@ def index():
 
     return render_template('charging/index.html',
                            sessions=sessions,
+                           consumption_by_id={key: value for vehicle in vehicles
+                                              for key, value in vehicle.get_charging_consumption_by_id().items()},
                            vehicles=ev_vehicles,
                            charger_types=CHARGER_TYPES,
                            vehicle_filter=vehicle_filter,
@@ -68,7 +72,7 @@ def index():
 @login_required
 def new():
     """Create a new charging session"""
-    vehicles = current_user.get_all_vehicles()
+    vehicles = current_user.get_writable_vehicles()
     ev_vehicles = [v for v in vehicles if v.is_electric()]
 
     if not ev_vehicles:
@@ -101,6 +105,8 @@ def new():
             end_time=end_time,
             odometer=parse_decimal(request.form.get('odometer')) if request.form.get('odometer') else None,
             kwh_added=parse_decimal(request.form.get('kwh_added')) if request.form.get('kwh_added') else None,
+            is_partial=request.form.get('is_partial') == 'on',
+            is_missed=request.form.get('is_missed') == 'on',
             start_soc=_soc_input('start_soc'),
             end_soc=_soc_input('end_soc'),
             cost_per_kwh=parse_decimal(request.form.get('cost_per_kwh')) if request.form.get('cost_per_kwh') else None,
@@ -136,7 +142,8 @@ def new():
 def edit(session_id):
     """Edit an existing charging session"""
     session = db.get_or_404(ChargingSession, session_id)
-    vehicles = current_user.get_all_vehicles()
+    next_url = fuel_return_url()
+    vehicles = current_user.get_writable_vehicles()
     ev_vehicles = [v for v in vehicles if v.is_electric()]
 
     if session.vehicle not in vehicles:
@@ -144,6 +151,15 @@ def edit(session_id):
         return redirect(url_for('charging.index'))
 
     if request.method == 'POST':
+        # Move a session logged against the wrong vehicle (#460); only to
+        # another vehicle that can charge, as the form offers.
+        new_vehicle_id = request.form.get('vehicle_id', type=int)
+        if new_vehicle_id and new_vehicle_id != session.vehicle_id:
+            new_vehicle = db.session.get(Vehicle, new_vehicle_id)
+            if new_vehicle in ev_vehicles:
+                session.vehicle_id = new_vehicle_id
+                session.vehicle = new_vehicle
+
         date_str = request.form.get('date')
         session.date = datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else session.date
 
@@ -158,6 +174,9 @@ def edit(session_id):
 
         session.odometer = parse_decimal(request.form.get('odometer')) if request.form.get('odometer') else None
         session.kwh_added = parse_decimal(request.form.get('kwh_added')) if request.form.get('kwh_added') else None
+        for flag in ('is_partial', 'is_missed'):
+            if 'charge_flags_present' in request.form or flag in request.form:
+                setattr(session, flag, request.form.get(flag) == 'on')
         session.start_soc = _soc_input('start_soc')
         session.end_soc = _soc_input('end_soc')
         session.cost_per_kwh = parse_decimal(request.form.get('cost_per_kwh')) if request.form.get('cost_per_kwh') else None
@@ -173,10 +192,11 @@ def edit(session_id):
 
         db.session.commit()
         flash(_('Charging session updated successfully'), 'success')
-        return redirect(url_for('charging.index'))
+        return redirect(next_url or url_for('charging.index'))
 
     return render_template('charging/form.html',
                            session=session,
+                           next_url=next_url,
                            vehicles=ev_vehicles,
                            charger_types=CHARGER_TYPES,
                            selected_vehicle_id=session.vehicle_id)

@@ -242,6 +242,15 @@ class TestVehicleCurrency:
         db.session.expire_all()
         assert db.session.get(User, eur_user.id).currency == 'EUR'  # never persisted
 
+    def test_statistics_page_labelled_in_its_currency(self, auth_client, sienna, eur_user):
+        db.session.add(Expense(vehicle_id=sienna.id, user_id=eur_user.id, date=date.today(),
+                               category='other', description='Wash', cost=20))
+        db.session.commit()
+        html =auth_client.get(f'/vehicles/{sienna.id}/statistics').get_data(as_text=True)
+        assert 'CAD' in html
+        db.session.expire_all()
+        assert db.session.get(User, eur_user.id).currency == 'EUR'  # never persisted
+
     def test_form_shows_currency(self, auth_client, sienna):
         html = auth_client.get(f'/vehicles/{sienna.id}/edit').get_data(as_text=True)
         assert 'name="fork_currency"' in html

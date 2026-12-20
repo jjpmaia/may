@@ -48,7 +48,7 @@ FUEL_ENDPOINTS = {'fuel.new', 'fuel.edit'}
 EXPENSE_ENDPOINTS = {'expenses.new', 'expenses.edit'}
 VEHICLE_ENDPOINTS = {'vehicles.new', 'vehicles.edit'}
 # GET pages about one vehicle: amounts there are labelled in its currency.
-VEHICLE_PAGES = {'vehicles.view', 'vehicles.report'}
+VEHICLE_PAGES = {'vehicles.view', 'vehicles.report', 'vehicles.statistics'}
 
 
 # --------------------------------------------------------------------------

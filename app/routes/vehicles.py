@@ -1,3 +1,4 @@
+from app.services.garage_access import selected_vehicles
 import os
 import math
 import uuid
@@ -11,7 +12,7 @@ from sqlalchemy import func
 from werkzeug.utils import secure_filename
 from app import db
 from app.utils import parse_decimal, utcnow
-from app.models import Vehicle, VehicleSpec, VehiclePart, FuelLog, Expense, User, Reminder, MaintenanceSchedule, Attachment, VEHICLE_TYPES, FUEL_TYPES, VEHICLE_SPEC_TYPES, REMINDER_TYPES, PART_TYPES, TRACKING_UNITS, ODOMETER_UNITS, TRIP_PURPOSES, EXPENSE_CATEGORIES, AppSettings
+from app.models import Garage, Vehicle, VehicleSpec, VehiclePart, FuelLog, Expense, User, Reminder, MaintenanceSchedule, Attachment, VEHICLE_TYPES, TOWED_VEHICLE_TYPES, FUEL_TYPES, VEHICLE_SPEC_TYPES, REMINDER_TYPES, PART_TYPES, TRACKING_UNITS, ODOMETER_UNITS, TRIP_PURPOSES, EXPENSE_CATEGORIES, NO_FUEL_TYPE, AppSettings
 from app.services.tessie import TessieService
 
 bp = Blueprint('vehicles', __name__, url_prefix='/vehicles')
@@ -63,14 +64,15 @@ def _vehicle_photos(vehicle):
 
 
 def _owns_vehicle(vehicle):
-    return vehicle.owner_id == current_user.id or current_user.is_admin
+    return (current_user.can_write_vehicle(vehicle) if vehicle.garage_id
+            else vehicle.owner_id == current_user.id or current_user.is_admin)
 
 
 @bp.route('/')
 @login_required
 def index():
     show_archived = request.args.get('archived', 'false') == 'true'
-    all_vehicles = current_user.get_all_vehicles()
+    all_vehicles = selected_vehicles(current_user)
 
     if show_archived:
         vehicles = [v for v in all_vehicles if not v.is_active]
@@ -82,7 +84,9 @@ def index():
     return render_template('vehicles/index.html',
                            vehicles=vehicles,
                            show_archived=show_archived,
-                           archived_count=archived_count)
+                           archived_count=archived_count,
+                           # Each card shows the vehicle's latest reading (#482).
+                           last_odometers=Vehicle.last_odometers(vehicles))
 
 
 def _starting_odometer_input():
@@ -97,6 +101,28 @@ def _starting_odometer_input():
     if number is None or not math.isfinite(number) or number < 0:
         raise ValueError('invalid starting odometer')
     return number
+
+
+def _battery_capacity_input():
+    """Usable battery capacity in kWh (#420); blank or nonsensical clears it."""
+    value = request.form.get('battery_capacity', '').strip()
+    if not value:
+        return None
+    try:
+        number = parse_decimal(value)
+    except (TypeError, ValueError):
+        return None
+    if number is None or not math.isfinite(number) or number <= 0:
+        return None
+    return number
+
+
+def _secondary_fuel_input():
+    """The submitted secondary fuel, dropped for a vehicle with no fuel (#398)."""
+    if request.form.get('fuel_type') == NO_FUEL_TYPE:
+        return None
+    secondary = request.form.get('secondary_fuel_type') or None
+    return None if secondary == NO_FUEL_TYPE else secondary
 
 
 @bp.route('/new', methods=['GET', 'POST'])
@@ -123,8 +149,10 @@ def new():
             registration=request.form.get('registration'),
             vin=request.form.get('vin'),
             fuel_type=request.form.get('fuel_type'),
-            secondary_fuel_type=request.form.get('secondary_fuel_type') or None,
+            secondary_fuel_type=_secondary_fuel_input(),
             tank_capacity=parse_decimal(request.form.get('tank_capacity')) if request.form.get('tank_capacity') else None,
+            battery_capacity=_battery_capacity_input(),
+            custodian=request.form.get('custodian', '').strip()[:100] or None,
             notes=request.form.get('notes'),
             annual_mileage_limit=parse_decimal(request.form.get('annual_mileage_limit')) if request.form.get('annual_mileage_limit') else None,
             annual_mileage_start_date=datetime.strptime(request.form.get('annual_mileage_start_date'), '%Y-%m-%d').date() if request.form.get('annual_mileage_start_date') else None,
@@ -132,6 +160,14 @@ def new():
                                   if request.form.get('default_trip_purpose') in dict(TRIP_PURPOSES)
                                   else 'business'),
         )
+
+        garage_id = request.form.get('garage_id', type=int)
+        if garage_id:
+            from flask import abort
+            garage = db.get_or_404(Garage, garage_id)
+            if garage.role_for(current_user) not in ('owner', 'editor'):
+                abort(403)
+            vehicle.garage = garage
 
         # Handle image upload
         if 'image' in request.files:
@@ -170,6 +206,7 @@ def new():
                            vehicle=None,
                            vehicle_types=VEHICLE_TYPES,
                            fuel_types=FUEL_TYPES,
+                           towed_vehicle_types=TOWED_VEHICLE_TYPES,
                            tracking_units=TRACKING_UNITS,
                            odometer_units=ODOMETER_UNITS,
                            spec_types=VEHICLE_SPEC_TYPES,
@@ -281,6 +318,20 @@ def view(vehicle_id):
                            annual_mileage_stats=vehicle.get_annual_mileage_stats())
 
 
+@bp.route('/<int:vehicle_id>/statistics')
+@login_required
+def statistics(vehicle_id):
+    """Detailed fuel, cost and distance statistics for any period."""
+    vehicle = db.get_or_404(Vehicle, vehicle_id)
+    if vehicle not in current_user.get_all_vehicles():
+        flash(_('Access denied'), 'error')
+        return redirect(url_for('vehicles.index'))
+
+    from app.vehicle_statistics import build_statistics
+    return render_template('vehicles/statistics.html', vehicle=vehicle,
+                           stats=build_statistics(vehicle, current_user, request.args))
+
+
 @bp.route('/<int:vehicle_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit(vehicle_id):
@@ -289,11 +340,13 @@ def edit(vehicle_id):
 
     # Check ownership
     if (vehicle not in current_user.get_all_vehicles()
-            or (vehicle.owner_id != current_user.id and not current_user.is_admin)):
+            or not _owns_vehicle(vehicle)):
         flash(_('Access denied'), 'error')
         return redirect(url_for('vehicles.index'))
 
     if request.method == 'POST':
+        if 'custodian' in request.form:
+            vehicle.custodian = request.form['custodian'].strip()[:100] or None
         try:
             starting_odometer = (_starting_odometer_input()
                                  if 'starting_odometer' in request.form else vehicle.starting_odometer)
@@ -321,14 +374,16 @@ def edit(vehicle_id):
         vehicle.registration = request.form.get('registration')
         vehicle.vin = request.form.get('vin')
         vehicle.fuel_type = request.form.get('fuel_type')
-        vehicle.secondary_fuel_type = request.form.get('secondary_fuel_type') or None
+        vehicle.secondary_fuel_type = _secondary_fuel_input()
         vehicle.tank_capacity = parse_decimal(request.form.get('tank_capacity')) if request.form.get('tank_capacity') else None
+        vehicle.battery_capacity = _battery_capacity_input()
         vehicle.notes = request.form.get('notes')
         vehicle.annual_mileage_limit = parse_decimal(request.form.get('annual_mileage_limit')) if request.form.get('annual_mileage_limit') else None
         vehicle.annual_mileage_start_date = datetime.strptime(request.form.get('annual_mileage_start_date'), '%Y-%m-%d').date() if request.form.get('annual_mileage_start_date') else None
 
         vehicle.is_active = request.form.get('is_active') == 'on'
-        vehicle.is_shared = request.form.get('is_shared') == 'on'
+        if not vehicle.garage_id:
+            vehicle.is_shared = request.form.get('is_shared') == 'on'
         submitted_purpose = request.form.get('default_trip_purpose')
         if submitted_purpose in dict(TRIP_PURPOSES):
             vehicle.default_trip_purpose = submitted_purpose
@@ -376,6 +431,7 @@ def edit(vehicle_id):
                            vehicle=vehicle,
                            vehicle_types=VEHICLE_TYPES,
                            fuel_types=FUEL_TYPES,
+                           towed_vehicle_types=TOWED_VEHICLE_TYPES,
                            tracking_units=TRACKING_UNITS,
                            odometer_units=ODOMETER_UNITS,
                            spec_types=VEHICLE_SPEC_TYPES,
@@ -535,6 +591,8 @@ def delete_photo(vehicle_id, attachment_id):
 @login_required
 def share(vehicle_id):
     vehicle = db.get_or_404(Vehicle, vehicle_id)
+    if vehicle.garage_id:
+        return redirect(url_for('garages.view', garage_id=vehicle.garage_id))
 
     # Check ownership
     if vehicle.owner_id != current_user.id and not current_user.is_admin:
@@ -566,6 +624,8 @@ def share(vehicle_id):
 @login_required
 def unshare(vehicle_id, user_id):
     vehicle = db.get_or_404(Vehicle, vehicle_id)
+    if vehicle.garage_id:
+        return redirect(url_for('garages.view', garage_id=vehicle.garage_id))
 
     # Check ownership
     if vehicle.owner_id != current_user.id and not current_user.is_admin:
@@ -893,3 +953,20 @@ def delete_part(vehicle_id, part_id):
 
     flash(_('Part deleted successfully'), 'success')
     return redirect(url_for('vehicles.parts', vehicle_id=vehicle.id))
+
+
+@bp.route('/<int:vehicle_id>/summary.<image_format>')
+@login_required
+def summary_image(vehicle_id, image_format):
+    from flask import abort
+    from app.services.summary_image import render_summary
+    if image_format not in ('png', 'jpeg'):
+        abort(404)
+    vehicle = db.get_or_404(Vehicle, vehicle_id)
+    if vehicle not in current_user.get_all_vehicles():
+        abort(404)
+    filename = secure_filename(vehicle.name) or 'vehicle'
+    return Response(render_summary(vehicle, current_user, image_format),
+                    mimetype='image/png' if image_format=='png' else 'image/jpeg',
+                    headers={'Content-Disposition': f'attachment; filename="{filename}-summary.{image_format}"',
+                             'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})

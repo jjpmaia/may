@@ -21,12 +21,12 @@
 <div class="bg-white dark:bg-gray-800 shadow rounded-lg overflow-hidden mb-8">
     <div class="md:flex">
         {% if carousel %}
-        <div class="md:w-1/3 relative" id="vehicle-carousel" data-count="{{ carousel|length }}">
+        <div class="md:w-1/3 self-start aspect-square relative bg-gray-100 dark:bg-gray-900" id="vehicle-carousel" data-count="{{ carousel|length }}">
             {% for filename in carousel %}
             <img src="{{ url_for('api.uploaded_file', filename=filename) }}"
                  alt="{{ vehicle.name }}"
                  data-carousel-index="{{ loop.index0 }}"
-                 class="vehicle-carousel-image w-full h-48 md:h-full object-cover{% if not loop.first %} hidden{% endif %}">
+                 class="vehicle-carousel-image w-full h-full object-contain{% if not loop.first %} hidden{% endif %}">
             {% endfor %}
             {% if carousel|length > 1 %}
             <button type="button" onclick="stepVehicleCarousel(-1)"
@@ -55,6 +55,13 @@
                     <p class="text-gray-500 dark:text-gray-400">{{ vehicle.make or '' }} {{ vehicle.model or '' }} {% if vehicle.year %}({{ vehicle.year }}){% endif %}</p>
                 </div>
                 <div class="flex flex-wrap gap-2">
+                    <a href="{{ url_for('vehicles.statistics', vehicle_id=vehicle.id) }}"
+                       class="inline-flex items-center px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:bg-gray-700">
+                        <svg class="-ml-0.5 mr-1.5 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                        </svg>
+                        {{ _('Statistics') }}
+                    </a>
                     <a href="{{ url_for('vehicles.report', vehicle_id=vehicle.id) }}"
                        class="inline-flex items-center px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:bg-gray-700"
                        title="{{ _('Download PDF Report') }}">
@@ -104,6 +111,8 @@
                     <dd class="mt-1 text-sm text-gray-900 dark:text-white">{{ vehicle.get_last_odometer(vehicle.get_effective_odometer_unit())|groupnum }} {{ vehicle.get_reading_unit() }}</dd>
                 </div>
             </div>
+            {% set quick_reading_return = 'vehicle' %}
+            <div class="mt-4">{% include 'partials/quick_reading.html' %}</div>
         </div>
     </div>
 </div>
@@ -304,10 +313,10 @@
         {% if can_edit %}
         {% if can_write('vehicles') %}
         <form method="POST" action="{{ url_for('vehicles.add_photos', vehicle_id=vehicle.id) }}"
-              enctype="multipart/form-data" class="flex items-center gap-2">
+              enctype="multipart/form-data" class="flex flex-wrap min-w-0 max-w-full items-center gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="file" name="photo" accept="image/*" multiple
-                   class="text-sm text-gray-500 dark:text-gray-400 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-sm file:bg-gray-100 dark:file:bg-gray-700 file:text-gray-700 dark:file:text-gray-300">
+                   class="min-w-0 w-full sm:w-auto text-sm text-gray-500 dark:text-gray-400 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-sm file:bg-gray-100 dark:file:bg-gray-700 file:text-gray-700 dark:file:text-gray-300">
             <button type="submit"
                     class="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">
                 {{ _('Upload') }}
@@ -755,7 +764,7 @@
             <h2 class="text-lg font-medium text-gray-900 dark:text-white">{{ _('Notes') }}</h2>
         </div>
         <div class="px-6 py-4">
-            <p class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{{ vehicle.notes }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{{ vehicle.notes|linkify }}</p>
         </div>
     </div>
     {% endif %}
@@ -949,8 +958,19 @@
 </div>
 {% endif %}
 
+<div class="mb-6 flex flex-wrap gap-4 text-sm">
+<a class="text-primary-600" href="{{ url_for('odometer.index', vehicle_id=vehicle.id) }}">{{ _('Mileage history') }}</a>
+<a class="text-primary-600" href="{{ url_for('vehicles.summary_image', vehicle_id=vehicle.id, image_format='png') }}">{{ _('Export summary as PNG') }}</a>
+<a class="text-primary-600" href="{{ url_for('vehicles.summary_image', vehicle_id=vehicle.id, image_format='jpeg') }}">{{ _('Export summary as JPEG') }}</a>
+{% if vehicle.custodian %}<span class="text-gray-500">{{ _('Custodian') }}: {{ vehicle.custodian }}</span>{% endif %}
+{% if vehicle.garage %}<a class="text-primary-600" href="{{ url_for('garages.view', garage_id=vehicle.garage_id) }}">{{ vehicle.garage.name }}</a>{% endif %}
+</div>
 <!-- Recent Activity -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+{# A vehicle with no fuel (#398) has no fuel logs panel, unless logs were
+   recorded before its fuel type was changed. #}
+{% set show_fuel_logs = not vehicle.is_unpowered() or recent_logs %}
+<div class="grid grid-cols-1 {% if show_fuel_logs %}lg:grid-cols-2{% endif %} gap-8">
+    {% if show_fuel_logs %}
     <div class="bg-white dark:bg-gray-800 shadow rounded-lg">
         <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-lg font-medium text-gray-900 dark:text-white">{{ _('Fuel Logs') }}</h2>
@@ -973,6 +993,9 @@
                     <div class="flex items-center gap-3">
                         <div class="text-right">
                             <p class="text-sm font-medium text-gray-900 dark:text-white">{{ (log.total_cost or 0)|money }} {{ current_user.currency }}{{ fork_entry_note('fuel', log) }}</p>
+                            {% if log.has_currency_conversion and log.original_total_cost is not none %}
+                            <p class="text-xs text-gray-500 dark:text-gray-400">{{ _('paid %(amount)s %(currency)s at %(rate)s', amount=log.original_total_cost|money, currency=log.original_currency, rate=log.exchange_rate_display) }}</p>
+                            {% endif %}
                             {% set consumption = log.get_consumption(current_user.consumption_unit, current_user.volume_unit) %}
                             {% if consumption %}
                             <p class="text-sm text-gray-500 dark:text-gray-400">{{ "%.1f"|format(consumption) }} {{ vehicle.get_consumption_unit() or current_user.consumption_unit }}</p>
@@ -1007,6 +1030,7 @@
         <p class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">{{ _('No fuel logs yet.') }}</p>
         {% endif %}
     </div>
+    {% endif %}
 
     <div class="bg-white dark:bg-gray-800 shadow rounded-lg">
         <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2">

@@ -85,6 +85,16 @@
                         {% if session.location %}&middot; {{ session.location }}{% endif %}
                         {% if session.network %}<span class="text-gray-400 dark:text-gray-500">({{ session.network }})</span>{% endif %}
                     </p>
+                    {% if session.is_partial or session.is_missed %}
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{% if session.is_partial %}{{ _('Partial charge') }}{% endif %}{% if session.is_partial and session.is_missed %} &middot; {% endif %}{% if session.is_missed %}{{ _('Missed charge') }}{% endif %}</p>
+                    {% endif %}
+                    {% if consumption_by_id.get(session.id) is not none %}
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ _('Consumption') }}: {{ '%.1f'|format(consumption_by_id[session.id]) }} kWh/100 {{ 'h' if session.vehicle.tracks_hours() else session.vehicle.get_effective_odometer_unit() }}</p>
+                    {% endif %}
+                    {% set soc_estimate = soc_estimates_by_id.get(session.id) %}
+                    {% if soc_estimate %}
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" title="{{ _('Estimated from the drop in charge level since the previous session and the usable battery capacity.') }}">{{ _('Estimate since last charge: %(distance)s %(unit)s, ~%(kwh)s kWh used, ~%(consumption)s kWh/100 %(unit)s', distance='%.1f'|format(soc_estimate.distance), unit=soc_estimate.unit, kwh='%.1f'|format(soc_estimate.kwh_used), consumption='%.1f'|format(soc_estimate.consumption)) }}</p>
+                    {% endif %}
                     {% if session.start_soc is not none and session.end_soc is not none %}
                     <div class="mt-2 flex items-center gap-2">
                         <div class="flex-1 max-w-xs">
@@ -109,17 +119,27 @@
                         {% if session.total_cost %}
                         <p class="text-sm text-green-600 dark:text-green-400">{{ session.total_cost|money }} {{ current_user.currency }}</p>
                         {% endif %}
+                        {% if session.cost_per_kwh is not none %}
+                        <p class="text-xs text-gray-500 dark:text-gray-400">{{ "%.3f"|format(session.cost_per_kwh) }} {{ current_user.currency }}/kWh</p>
+                        {% endif %}
                     </div>
                     <div class="flex items-center gap-2">
-                        {% if can_write('charging') %}
+                        {% if can_write('charging', session.vehicle) %}
                         <a href="{{ url_for('charging.edit', session_id=session.id) }}"
                            class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
                             <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                             </svg>
                         </a>
+                        <a href="{{ url_for('charging.new', duplicate=session.id) }}"
+                           title="{{ _('Duplicate') }}" aria-label="{{ _('Duplicate') }}"
+                           class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                            </svg>
+                        </a>
                         {% endif %}
-                        {% if can_write('charging') %}
+                        {% if can_write('charging', session.vehicle) %}
                         <form method="POST" action="{{ url_for('charging.delete', session_id=session.id) }}" class="inline"
                               onsubmit="return confirm('Delete this charging session?');">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

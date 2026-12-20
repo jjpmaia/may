@@ -200,6 +200,14 @@ class TestSave:
         db.session.commit()
         assert post(auth_client, base_payload(v)).status_code == 404
 
+    def test_rejects_no_fuel_vehicle(self, auth_client, test_user):
+        trailer = Vehicle(owner_id=test_user.id, name='Trailer', vehicle_type='trailer',
+                          fuel_type='none', is_active=True)
+        db.session.add(trailer)
+        db.session.commit()
+        assert post(auth_client, base_payload(trailer)).status_code == 400
+        assert FuelLog.query.filter_by(vehicle_id=trailer.id).count() == 0
+
     def test_rejects_cross_site(self, auth_client, car):
         assert post(auth_client, base_payload(car),
                     headers={'Origin': 'https://evil.example'}).status_code == 403

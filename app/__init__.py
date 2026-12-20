@@ -406,6 +406,10 @@ def create_app(config_class=Config):
         from app.models import EXPENSE_CATEGORIES
         return dict(EXPENSE_CATEGORIES).get(value) or (value or '').replace('_', ' ').title()
 
+    # Clickable http(s) links in free-text notes and descriptions (#395)
+    from app.utils import linkify
+    app.add_template_filter(linkify, 'linkify')
+
     @app.template_filter('fuel_type_label')
     def fuel_type_label_filter(value):
         from app.models import fuel_type_label
@@ -475,7 +479,7 @@ def create_app(config_class=Config):
         fmt = formats.get(style, formats['default'])
         return value.strftime(fmt)
 
-    from app.routes import main, auth, vehicles, fuel, expenses, api, reminders, maintenance, documents, stations, recurring, homeassistant, calendar, trips, charging, notes, allowance, search, tires
+    from app.routes import main, auth, vehicles, fuel, expenses, api, reminders, maintenance, documents, stations, recurring, homeassistant, calendar, trips, charging, notes, allowance, search, tires, oidc, garages, odometer
     app.register_blueprint(main.bp)
     app.register_blueprint(auth.bp)
     app.register_blueprint(vehicles.bp)
@@ -495,6 +499,18 @@ def create_app(config_class=Config):
     app.register_blueprint(allowance.bp)
     app.register_blueprint(search.bp)
     app.register_blueprint(tires.bp)
+    app.register_blueprint(oidc.bp)
+    app.register_blueprint(garages.bp)
+    app.register_blueprint(odometer.bp)
+
+    @app.context_processor
+    def garage_context():
+        from app.services.garage_access import selection
+        if current_user.is_authenticated:
+            value, available = selection(current_user)
+            return {"garage_selection": value, "available_garages": available}
+        return {"garage_selection": "all", "available_garages": []}
+    oidc.init_app(app)
 
     # Per-user permissions (#285) — refuse writes the account's role does not
     # cover, and expose can_write() to templates.

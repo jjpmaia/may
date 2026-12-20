@@ -8,6 +8,276 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This file starts at 0.28.0. Notes for earlier releases are on the
 [GitHub releases page](https://github.com/dannymcc/may/releases).
 
+## [0.52.1] - 2026-12-19
+
+### Added
+- Quick meter readings on vehicle cards and vehicle details, saved for today with one field.
+
+### Changed
+- Square vehicle photo frames show the full image on cards and vehicle details.
+- Garage selection stays in the vehicle list tabs instead of repeating above every page.
+- Vehicle card quick links use two columns with single-line labels on narrow displays.
+- Tablet navigation uses the compact menu, and photo uploads fit narrow screens.
+
+## [0.52.0] - 2026-12-15
+
+### Added
+- A **Statistics** page per vehicle, opened from the vehicle page, with
+  detailed fuel, cost and distance figures for all time, the last 12 months,
+  this year, any year or a custom range: average, lowest, highest and latest
+  consumption, fuel price, fill-up interval, volume and cost; monthly and
+  cumulative costs by category; cost per day and per distance; largest
+  expenses; monthly distance and estimates; a year-by-year table; and fuel
+  stations used. Contributed by
+  [@szentedaniel](https://github.com/szentedaniel).
+  ([#481](https://github.com/dannymcc/may/pull/481))
+- **Documents** can be searched by title, description, file name, reference
+  number, type or vehicle, and PDFs, images, text and CSV files can be viewed
+  in the browser instead of downloaded, with a PDF preview on the document
+  page. Contributed by [@gwenvador](https://github.com/gwenvador).
+  ([#471](https://github.com/dannymcc/may/pull/471))
+- A **flat discount** on a fill-up, such as a loyalty-card reward, alongside
+  the discount per unit. It comes off the total after the per-unit discount
+  and is added back when the unit price is worked out from the total. It is
+  in the API, CSV import and export, JSON export and backups.
+  ([#416](https://github.com/dannymcc/may/issues/416))
+- Fill-ups **paid in another currency**: the full fuel form takes the
+  currency code, the exchange rate and the amounts as paid, converts them into
+  your own currency and keeps the original total, currency and rate, shown
+  under the fill-up's cost. Also in the API, exports and backups.
+  ([#417](https://github.com/dannymcc/may/issues/417))
+- Web addresses in notes and descriptions (vehicles, expenses, documents,
+  maintenance, notes, trips, tyres, parts, reminders, readings and the
+  timeline) are clickable links that open in a new tab.
+  ([#395](https://github.com/dannymcc/may/issues/395))
+- **MOT** and **Service** expense categories. ([#385](https://github.com/dannymcc/may/issues/385))
+- Sort the Expenses table by any column. Editing or deleting an expense
+  returns to the list with the same filters and order. ([#421](https://github.com/dannymcc/may/issues/421))
+- An optional **Recurring maintenance** section on the expense form marks a
+  maintenance schedule as done or creates a new one from the expense, so a
+  service is no longer entered twice. ([#478](https://github.com/dannymcc/may/issues/478))
+- For UK vehicles, refreshing the DVLA details keeps an **MOT due** reminder
+  on the MOT expiry date. ([#386](https://github.com/dannymcc/may/issues/386))
+- EV charging: the price per kWh is worked out from the total cost when only
+  the total is entered; each session shows an estimated consumption since the
+  previous charge from the drop in state of charge and a new **usable battery
+  capacity** on the vehicle; and previously used networks are suggested.
+  ([#420](https://github.com/dannymcc/may/issues/420))
+- Charging locations used before are suggested and fill in their network,
+  charger type and price, and a **Duplicate** action starts a new session
+  from an existing one. ([#382](https://github.com/dannymcc/may/issues/382))
+- **Trailer** and **Caravan** vehicle types and a **No fuel** option, which
+  hides fuel logs and charging for the vehicle and refuses them in the forms,
+  API, imports and Home Assistant. ([#398](https://github.com/dannymcc/may/issues/398))
+- Vehicle cards show the latest odometer reading and quick buttons to log
+  fuel, charging, an expense, a trip or a reminder; garages are switched with
+  tabs, and an **Add Garage** button sits beside **Add Vehicle**.
+  ([#482](https://github.com/dannymcc/may/issues/482))
+
+### Fixed
+- Monthly, quarterly, six-monthly and yearly recurring expenses and
+  month-based maintenance schedules no longer slide off their day after a
+  short month: a schedule on the 31st now runs 28 Feb, 31 Mar, 30 Apr rather
+  than staying on the 28th, and one started on 29 February returns to the
+  29th in a leap year. Contributed by
+  [@Mohith-Kumar28](https://github.com/Mohith-Kumar28).
+  ([#469](https://github.com/dannymcc/may/pull/469))
+
+### Dependencies
+- Authlib, used for single sign-on, now requires 1.9.11 or later.
+  ([#483](https://github.com/dannymcc/may/pull/483))
+
+### Upgrade compatibility
+- Two automatic additive migrations add nullable columns to fuel logs: the
+  flat discount, and the original currency, exchange rate and original total.
+  Existing fill-ups are unchanged and API clients and backups that omit the
+  new fields are still accepted. Charging sessions, expenses and vehicles need
+  no data conversion: the usable battery capacity uses an existing column and
+  is blank until set. Consumption figures on the vehicle page are unchanged; the
+  Statistics page reuses the same full-tank spans. Existing recurring
+  expenses pick up the corrected day from their start date at their next
+  due date.
+
+## [0.51.0] - 2026-12-13
+
+### Added
+- Filter the Expenses table by vehicle, category, and description from the column headers. Filters combine within the selected garage, persist in the URL, and also update vendor totals. Clear filters restores the full list (#479).
+
+### Upgrade compatibility
+- No database migration or data conversion is required. Existing expense records and garage permissions are preserved.
+
+## [0.50.0] - 2026-12-12
+
+### Added
+- Partial and missed charge flags for EV sessions, including optional API fields and JSON/ZIP/CSV backup and import support (#413). State-of-charge percentages remain optional; the usual reference level need not mean a full battery.
+
+### Fixed
+- EV consumption now uses completed intervals between reference charges. Partial energy accumulates until the next reference; trailing partials leave the completed average unchanged. Missed charges and incomplete readings exclude the affected interval, while valid intervals before and after remain usable.
+- Use recorded start times for same-day charging chronology; mixed timed/untimed sessions and tied times exclude ambiguous intervals. Date-only history retains odometer ordering.
+- Exclude the opening charge's energy from the measured driving interval. Derived consumption figures can change to correct this error; recorded energy, costs, readings and history are preserved.
+
+### Upgrade compatibility
+- Automatic additive migration adds two false-by-default annotations; no existing values or files are rewritten. Legacy API requests and old backups remain accepted. Existing annotations are preserved when an old backup is merged or an older form/API client edits other fields.
+
+## [0.49.2] - 2026-12-12
+
+### Fixed
+
+- Cumulative mileage charts now space readings by elapsed time, so multi-year
+  gaps and readings clustered within a few days have the correct proportions.
+  Date labels and tooltips use UTC dates consistently across timezones. (#461)
+- An empty cumulative view now displays the existing no-readings message when
+  weekly/monthly estimates are available. Single-reading views retain a useful
+  date range. Weekly/monthly calculations and all recorded data are unchanged.
+
+### Upgrade
+
+- Chart rendering only: no database migration, data conversion or new chart
+  dependencies. Includes the v0.49.1 notification SSRF fix and security policy.
+
+## [0.49.1] - 2026-12-12
+
+### Security
+
+- Fixed authenticated SSRF through user-selected ntfy URLs, including test
+  notifications and saved reminder settings. Notification delivery now checks
+  DNS answers, connects only to checked addresses and does not follow redirects.
+  The same transport protects user-configured webhooks. (#474)
+- Public ntfy topics, public HTTP(S) receivers and HTTPS bearer tokens remain
+  supported. Private LAN receivers require the existing administrator opt-in,
+  `ALLOW_SELFHOSTED_WEBHOOK=1`. Loopback, link-local and reserved destinations
+  remain blocked. Configure the final receiver URL directly; notification
+  requests do not use environment HTTP(S) proxies.
+- Added `SECURITY.md` and README instructions for reporting vulnerabilities via
+  GitHub issues, without personal contact details.
+
+### Upgrade
+
+- No database migration or changes to stored vehicle data, files or notification
+  preferences. Existing unsafe destinations remain stored but are refused when
+  sending. Operators of trusted LAN receivers should review the opt-in above.
+
+## [0.49.0] - 2026-12-11
+
+### Added
+
+- **Garages** for shared household and work groups. Owners and app admins
+  manage membership, with read-only or editor access. The garage selector
+  filters dashboard totals, charts and vehicle-data lists. Existing account
+  roles remain an upper limit on writes. Ownership can be transferred, and
+  only an empty garage can be deleted. (#470)
+- An optional **Custodian** label on a vehicle for people without a May account.
+- **Mileage history** with a cumulative meter chart and weekly/monthly usage
+  estimates, date filters and standalone dated readings. Daily history uses
+  the highest reading across fuel, charging, trips, expenses, tires and manual
+  entries. Period estimates spread observed increases evenly over the days
+  between readings and exclude decreases. Manual readings contribute to the
+  latest meter reading and annual mileage tracker, without altering the
+  fill-to-fill consumption or running-cost distance rules. (#461)
+- Download a vehicle summary as **PNG or JPEG**, alongside existing PDF reports.
+  Image exports require vehicle access and are never public guest links. (#470)
+- Garage grouping, custodian labels and standalone readings in JSON and ZIP
+  backups. Restoring to another account creates owned garages; membership
+  metadata is exported but access must be reviewed and granted manually after
+  restore, preventing unintended access grants to matching local usernames.
+
+### Security
+
+- Garage read-only access is enforced for web and REST writes, including
+  source/destination vehicle moves, imports, photos and tread records. Garage
+  membership takes precedence over stored per-vehicle sharing while assigned.
+- Uploaded files for garage vehicles require current garage access, including
+  when using a previously known URL. Existing upload URLs for ungrouped vehicles
+  retain their previous behaviour, so the default upgrade does not break file
+  integrations. Configured branding remains public.
+- Calendar feeds, Home Assistant alerts and reminder notifications honour
+  current vehicle access after garage membership changes.
+
+### Upgrade
+
+- An automatic additive migration creates garage/membership/reading tables and
+  adds nullable garage and custodian fields to vehicles. Existing records,
+  ownership and sharing are preserved. Existing vehicles stay ungrouped and
+  **All accessible vehicles** remains the default view. Moving a vehicle back
+  to Ungrouped restores its stored individual sharing settings.
+- No new environment variables, ports or volume mounts are required. Back up
+  the data volume and any external database before updating; keep the same
+  volume mounts and `SECRET_KEY`.
+- Interface text is translated in all 19 locales. The image includes fonts for
+  Latin, Arabic and CJK summary text.
+
+## [0.48.1] - 2026-12-10
+
+### Fixed
+
+- Editing a fill-up from Fuel Logs preserves the vehicle and date filters,
+  and returns to the previous list position. Back and Cancel keep the same
+  context, as do edits to charging sessions opened from Fuel Logs. Clearing
+  the filters or navigating to Fuel Logs afresh starts a new list.
+  ([#452](https://github.com/dannymcc/may/issues/452))
+- Station statistics show volume and average price paid separately for each
+  fuel type or grade, so diesel and AdBlue are no longer combined. Station
+  price-history rows show the station and linked fill-up volume; volumes are
+  only shown for vehicles the signed-in user can access.
+  ([#444](https://github.com/dannymcc/may/issues/444))
+- PostgreSQL deployments using `postgresql://` or legacy `postgres://` URLs
+  start with the bundled psycopg2 driver again. SQLAlchemy 2.1 changed the
+  implicit driver to psycopg 3, which is not included in the Docker image.
+  Explicit driver choices in database URLs are preserved.
+
+## [0.48.0] - 2026-12-10
+
+### Added
+
+- **Single sign-on** through any OpenID Connect provider, such as Pocket ID,
+  Authelia, Authentik or Keycloak. It is off unless `OIDC_ISSUER`,
+  `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are set. Existing accounts are
+  linked from Settings → Account & Security; options cover creating accounts
+  on first sign-in, admin rights from a provider group and turning off
+  password sign-in. See the README for every `OIDC_*` setting. Contributed by
+  [@osmoossi](https://github.com/osmoossi).
+  ([#467](https://github.com/dannymcc/may/pull/467))
+- **Fuel Logs** can be filtered by vehicle and by date range, and show the
+  number of fill-ups, total volume and total spent for what is listed.
+  ([#452](https://github.com/dannymcc/may/issues/452))
+- A **Spare Parts** expense category.
+  ([#441](https://github.com/dannymcc/may/issues/441))
+- Diesel fill-ups can record **HVO100** (renewable diesel) as their grade.
+  HVO100 prices are filed under their own station price series, and
+  consumption still counts them as diesel.
+  ([#443](https://github.com/dannymcc/may/issues/443))
+- The REST API can manage **tire sets**: create, update and delete sets, fit
+  them to an axle and take them off, correct or delete fitting records, and
+  record or correct tread readings. Writes follow the same rules as the Tires
+  page and need an account allowed to change tires. A new `409 conflict` error
+  covers requests that clash with a record's state, such as fitting a set
+  that is already fitted. See `/api/docs`.
+  ([#458](https://github.com/dannymcc/may/issues/458))
+### Fixed
+
+- Changing the vehicle when editing an expense, trip or charging session is
+  now saved. Previously the choice was ignored.
+  ([#460](https://github.com/dannymcc/may/issues/460))
+- Records dated on the 1st of a month are counted in that month, not the one
+  before, on the dashboard's Monthly Spending chart and the vehicle timeline's
+  Monthly Costs chart. Contributed by
+  [@mccalpink](https://github.com/mccalpink).
+  ([#462](https://github.com/dannymcc/may/issues/462))
+- Charging sessions on the Fuel Logs page that share a date are ordered by
+  odometer. ([#457](https://github.com/dannymcc/may/issues/457))
+
+### Security
+
+- CSV import checks that the chosen vehicle is one you can access before
+  previewing or importing. Reported and fixed by Peter Wilfahrt
+  ([@p-w](https://github.com/p-w)).
+  ([#459](https://github.com/dannymcc/may/pull/459))
+
+### Changed
+
+- SQLAlchemy 2.1 is now supported and required.
+- New interface text is translated in all 19 locales.
+
 ## [0.47.3] - 2026-12-01
 
 ### Added

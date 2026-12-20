@@ -156,7 +156,7 @@ def api_start():
     if not _same_origin():
         abort(403)
     data = request.get_json(silent=True) or {}
-    vehicles = {v.id: v for v in current_user.get_all_vehicles()}
+    vehicles = {v.id: v for v in current_user.get_writable_vehicles()}
     vehicle = vehicles.get(data.get('vehicle_id')) if isinstance(data.get('vehicle_id'), int) else None
     if vehicle is None:
         return _fail(ft('Vehicle not found.'), 404)
@@ -198,7 +198,7 @@ def api_end():
     if not isinstance(trip_id, int):
         return _fail(ft('Trip not found.'), 404)
     trip = db.session.get(Trip, trip_id)
-    if trip is None or trip.vehicle_id not in {v.id for v in current_user.get_all_vehicles()}:
+    if trip is None or trip.vehicle_id not in {v.id for v in current_user.get_writable_vehicles()}:
         return _fail(ft('Trip not found.'), 404)
     if trip.end_odometer is not None:
         return _fail(ft('This trip has already ended.'), 409)

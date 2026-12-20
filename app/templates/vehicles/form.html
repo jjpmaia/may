@@ -10,6 +10,8 @@
 
     <form method="POST" enctype="multipart/form-data" class="space-y-6">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if not vehicle %}<div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6"><label for="new-vehicle-garage" class="block text-sm font-medium dark:text-white">{{ _('Garage') }}</label><select id="new-vehicle-garage" name="garage_id" class="mt-1 w-full border rounded-md px-3 py-2 dark:bg-gray-700 dark:text-white"><option value="">{{ _('Ungrouped vehicles') }}</option>{% for garage in available_garages %}{% if garage.role_for(current_user) in ('owner', 'editor') %}<option value="{{ garage.id }}" {% if garage_selection==garage.id|string %}selected{% endif %}>{{ garage.name }}</option>{% endif %}{% endfor %}</select></div>{% endif %}
+        <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6"><label for="custodian" class="block text-sm font-medium dark:text-white">{{ _('Custodian') }}</label><input id="custodian" name="custodian" maxlength="100" value="{{ vehicle.custodian or '' if vehicle else '' }}" class="mt-1 w-full border rounded-md px-3 py-2 dark:bg-gray-700 dark:text-white"><p class="mt-1 text-xs text-gray-500">{{ _('Optional name; no account needed.') }}</p></div>
         <div class="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
             <h2 class="text-lg font-medium text-gray-900 dark:text-white mb-4">{{ _('Basic Information') }}</h2>
 
@@ -24,7 +26,7 @@
 
                 <div>
                     <label for="vehicle_type" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ _('Type') }} *</label>
-                    <select name="vehicle_type" id="vehicle_type" required
+                    <select name="vehicle_type" id="vehicle_type" required data-towed-types="{{ towed_vehicle_types|join(',') }}"
                             class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500">
                         {% for value, label in vehicle_types %}
                         <option value="{{ value }}" {% if vehicle and vehicle.vehicle_type == value %}selected{% endif %}>{{ label }}</option>
@@ -76,7 +78,7 @@
                     <select name="secondary_fuel_type" id="secondary_fuel_type"
                             class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500">
                         <option value="">{{ _('None') }}</option>
-                        {% for value, label in fuel_types %}
+                        {% for value, label in fuel_types if value != 'none' %}
                         <option value="{{ value }}" {% if vehicle and vehicle.secondary_fuel_type == value %}selected{% endif %}>{{ label }}</option>
                         {% endfor %}
                     </select>
@@ -123,6 +125,15 @@
                            value="{{ vehicle.tank_capacity if vehicle else '' }}"
                            placeholder="{{ _('e.g., 50') }}"
                            class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500">
+                </div>
+                <div id="battery-capacity-field" class="{% if not vehicle or not vehicle.is_electric() %}hidden{% endif %}">
+                    <label for="battery_capacity" class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ _('Usable battery capacity (kWh)') }}</label>
+                    <input type="number" name="battery_capacity" id="battery_capacity" step="0.1" min="0"
+                           value="{{ vehicle.battery_capacity if vehicle and vehicle.battery_capacity is not none else '' }}"
+                           placeholder="{{ _('e.g., 75') }}"
+                           aria-describedby="battery-capacity-help"
+                           class="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500">
+                    <p id="battery-capacity-help" class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ _('The usable (net) capacity, not the gross figure. Used with the state of charge to estimate consumption between charges.') }}</p>
                 </div>
             </div>
         </div>
@@ -265,7 +276,7 @@
                 <label for="is_active" class="ml-2 block text-sm text-gray-700 dark:text-gray-300">{{ _('Active (show in lists and calculations)') }}</label>
             </div>
             <div class="flex items-center mt-3">
-                <input type="checkbox" name="is_shared" id="is_shared"
+                <input type="checkbox" name="is_shared" id="is_shared" {% if vehicle and vehicle.garage_id %}disabled{% endif %}
                        {% if vehicle.is_shared %}checked{% endif %}
                        class="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-primary-600 focus:ring-primary-500">
                 <label for="is_shared" class="ml-2 block text-sm text-gray-700 dark:text-gray-300">{{ _('Shared — all users on this instance can view and log against this vehicle') }}</label>
@@ -443,6 +454,10 @@ function selectTessieVehicle(vin, name) {
 function updateTessieVisibility() {
     const fuelType = document.getElementById('fuel_type').value;
     const tessieSection = document.getElementById('tessie-section');
+    const batteryField = document.getElementById('battery-capacity-field');
+    if (batteryField) {
+        batteryField.classList.toggle('hidden', !['electric', 'plugin_hybrid', 'hybrid'].includes(fuelType));
+    }
     if (tessieSection) {
         if (fuelType === 'electric') {
             tessieSection.classList.remove('hidden');
@@ -457,5 +472,40 @@ document.getElementById('fuel_type').addEventListener('change', updateTessieVisi
 
 // Run on page load in case fuel type is already set to electric
 document.addEventListener('DOMContentLoaded', updateTessieVisibility);
+
+// A trailer or caravan has no engine (#398): choosing one of those types
+// suggests "No fuel", which the owner may still change, and a vehicle with no
+// fuel has no secondary fuel. Switching back to a driven type restores the
+// fuel the form had before, unless the owner picked one in the meantime.
+(function() {
+    const typeSelect = document.getElementById('vehicle_type');
+    const fuelSelect = document.getElementById('fuel_type');
+    const secondarySelect = document.getElementById('secondary_fuel_type');
+    const towed = (typeSelect.dataset.towedTypes || '').split(',').filter(Boolean);
+    let fuelBeforeTowed = null;
+    function updateSecondaryFuel() {
+        const noFuel = fuelSelect.value === 'none';
+        secondarySelect.disabled = noFuel;
+        if (noFuel) secondarySelect.value = '';
+    }
+    typeSelect.addEventListener('change', function() {
+        if (towed.includes(typeSelect.value)) {
+            if (fuelSelect.value !== 'none') {
+                fuelBeforeTowed = fuelSelect.value;
+                fuelSelect.value = 'none';
+                fuelSelect.dispatchEvent(new Event('change'));
+            }
+        } else if (fuelSelect.value === 'none' && fuelBeforeTowed !== null) {
+            fuelSelect.value = fuelBeforeTowed;
+            fuelBeforeTowed = null;
+            fuelSelect.dispatchEvent(new Event('change'));
+        }
+    });
+    fuelSelect.addEventListener('change', function(event) {
+        if (event.isTrusted) fuelBeforeTowed = null;
+        updateSecondaryFuel();
+    });
+    updateSecondaryFuel();
+})();
 </script>
 {% endblock %}

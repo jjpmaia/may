@@ -174,6 +174,11 @@ def quick_fill():
     """The four-step screen (GET of /fuel/quick)."""
     vehicles = quick_fill_vehicles(current_user)
     if not vehicles:
+        writable = current_user.get_writable_vehicles()
+        if writable and all(v.is_unpowered() for v in writable):
+            # Only trailers/caravans: same answer as upstream's fuel forms (#398)
+            from app.routes.fuel import _no_fuel_vehicles_redirect
+            return _no_fuel_vehicles_redirect(writable)
         return render_template('fork/quick_fill_empty.html')
 
     from app.routes.fuel import get_last_fuel_price
@@ -307,6 +312,10 @@ def api_fill_up():
                            else None)
     if vehicle is None:
         return fail(ft('Vehicle not found.'), 404)
+    if vehicle.is_unpowered():
+        # Upstream refuses fill-ups for trailers and caravans everywhere (#398)
+        from app.routes.fuel import no_fuel_message
+        return fail(no_fuel_message(vehicle))
 
     try:
         odometer = _number(data.get('odometer'), MAX_ODOMETER)

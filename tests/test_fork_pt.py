@@ -364,6 +364,21 @@ class TestDgegQuickFill:
                          content_type='application/json', headers=ORIGIN)
         assert FuelStation.query.filter_by(name='Prio Taveiro').count() == 1
 
+    def test_dgeg_pick_does_not_link_another_accounts_station(self, auth_client, car, dgeg_on,
+                                                              admin_user):
+        # Upstream 0.54.3: only a station's owner or an administrator may change it.
+        s = FuelStation(user_id=admin_user.id, name='Prio (admin)', latitude=40.1895,
+                        longitude=-8.4805)
+        db.session.add(s)
+        db.session.commit()
+        pick = {'dgeg_id': 70003, 'name': 'Prio Taveiro', 'lat': 40.1895, 'lon': -8.4805}
+        payload = {'vehicle_id': car.id, 'odometer': 1000, 'volume': 40, 'price_per_unit': 1.689,
+                   'is_full_tank': True, 'station': {'dgeg': pick}}
+        body = auth_client.post('/fork/api/fill-up', data=json.dumps(payload),
+                                content_type='application/json', headers=ORIGIN).get_json()
+        assert body['station'] == 'Prio (admin)'
+        assert db.session.execute(station_dgeg.select()).first() is None
+
     def test_non_euro_vehicle_gets_no_prices(self, auth_client, car, test_user, dgeg_on, monkeypatch):
         monkeypatch.setattr(dgeg.requests, 'get', lambda *a, **k: pytest.fail('no DGEG call'))
         monkeypatch.setattr(qf, 'nearby_fuel_stations', lambda *a, **k: [])

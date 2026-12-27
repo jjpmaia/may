@@ -144,7 +144,10 @@ def _station_from_dgeg(pick):
             notes=f'DGEG {dgeg_id}')
         db.session.add(station)
         db.session.flush()
-    dgeg.link_station(station.id, dgeg_id)
+    # Linking changes the station, which upstream (0.54.3) leaves to its
+    # owner or an administrator; anyone else just uses it.
+    if dgeg.station_link(station.id) != dgeg_id and station.can_be_managed_by(current_user):
+        dgeg.link_station(station.id, dgeg_id)
     return station
 
 
@@ -154,8 +157,10 @@ def _station_from_name(name, lat, lon):
         db.func.lower(FuelStation.name) == name.lower()).first()
     if existing:
         # A station saved before it had coordinates gets the fill-up's
-        # position, so the next quick fill-up finds it by GPS.
-        if existing.latitude is None and lat is not None:
+        # position, so the next quick fill-up finds it by GPS. Only its owner
+        # or an administrator may change it (upstream 0.54.3).
+        if (existing.latitude is None and lat is not None
+                and existing.can_be_managed_by(current_user)):
             existing.latitude, existing.longitude = lat, lon
         return existing
     station = FuelStation(user_id=current_user.id, name=name,

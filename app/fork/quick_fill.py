@@ -144,7 +144,10 @@ def _station_from_dgeg(pick):
             notes=f'DGEG {dgeg_id}')
         db.session.add(station)
         db.session.flush()
-    dgeg.link_station(station.id, dgeg_id)
+    # Linking changes the station, which upstream (0.54.3) leaves to its
+    # owner or an administrator; anyone else just uses it.
+    if dgeg.station_link(station.id) != dgeg_id and station.can_be_managed_by(current_user):
+        dgeg.link_station(station.id, dgeg_id)
     return station
 
 
@@ -154,8 +157,10 @@ def _station_from_name(name, lat, lon):
         db.func.lower(FuelStation.name) == name.lower()).first()
     if existing:
         # A station saved before it had coordinates gets the fill-up's
-        # position, so the next quick fill-up finds it by GPS.
-        if existing.latitude is None and lat is not None:
+        # position, so the next quick fill-up finds it by GPS. Only its owner
+        # or an administrator may change it (upstream 0.54.3).
+        if (existing.latitude is None and lat is not None
+                and existing.can_be_managed_by(current_user)):
             existing.latitude, existing.longitude = lat, lon
         return existing
     station = FuelStation(user_id=current_user.id, name=name,
@@ -174,6 +179,11 @@ def quick_fill():
     """The four-step screen (GET of /fuel/quick)."""
     vehicles = quick_fill_vehicles(current_user)
     if not vehicles:
+        writable = current_user.get_writable_vehicles()
+        if writable and all(v.is_unpowered() for v in writable):
+            # Only trailers/caravans: same answer as upstream's fuel forms (#398)
+            from app.routes.fuel import _no_fuel_vehicles_redirect
+            return _no_fuel_vehicles_redirect(writable)
         return render_template('fork/quick_fill_empty.html')
 
     from app.routes.fuel import get_last_fuel_price
@@ -302,11 +312,15 @@ def api_fill_up():
                                 'summary_html': fill_summary.render(
                                     log, log.vehicle, row.latitude, row.longitude)})
 
-    vehicles = {v.id: v for v in current_user.get_all_vehicles()}
+    vehicles = {v.id: v for v in current_user.get_writable_vehicles()}
     vehicle = vehicles.get(data.get('vehicle_id') if isinstance(data.get('vehicle_id'), int)
                            else None)
     if vehicle is None:
         return fail(ft('Vehicle not found.'), 404)
+    if vehicle.is_unpowered():
+        # Upstream refuses fill-ups for trailers and caravans everywhere (#398)
+        from app.routes.fuel import no_fuel_message
+        return fail(no_fuel_message(vehicle))
 
     try:
         odometer = _number(data.get('odometer'), MAX_ODOMETER)

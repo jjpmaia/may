@@ -1,8 +1,8 @@
-from flask import Flask, request, g
+from flask import Flask, request, g, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_login import LoginManager, current_user
-from flask_wtf.csrf import CSRFProtect
+from flask_wtf.csrf import CSRFProtect, CSRFError
 from flask_babel import Babel, gettext as _
 from config import Config
 from app.i18n import ensure_catalogues_compiled
@@ -365,7 +365,8 @@ def create_app(config_class=Config):
     csrf.init_app(app)
     babel.init_app(app, locale_selector=get_locale)
 
-    # Exempt API endpoints from CSRF (they use API key auth)
+    # The API blueprint checks CSRF itself: routes authenticated by API key
+    # need no token, routes using the session cookie do (see app/routes/api.py).
     from app.routes import api
     csrf.exempt(api.bp)
 
@@ -405,6 +406,10 @@ def create_app(config_class=Config):
     def category_label_filter(value):
         from app.models import EXPENSE_CATEGORIES
         return dict(EXPENSE_CATEGORIES).get(value) or (value or '').replace('_', ' ').title()
+
+    # Clickable http(s) links in free-text notes and descriptions (#395)
+    from app.utils import linkify
+    app.add_template_filter(linkify, 'linkify')
 
     @app.template_filter('fuel_type_label')
     def fuel_type_label_filter(value):
@@ -475,7 +480,7 @@ def create_app(config_class=Config):
         fmt = formats.get(style, formats['default'])
         return value.strftime(fmt)
 
-    from app.routes import main, auth, vehicles, fuel, expenses, api, reminders, maintenance, documents, stations, recurring, homeassistant, calendar, trips, charging, notes, allowance, search, tires
+    from app.routes import main, auth, vehicles, fuel, expenses, api, reminders, maintenance, documents, stations, recurring, homeassistant, calendar, trips, charging, notes, allowance, search, tires, oidc, garages, odometer
     app.register_blueprint(main.bp)
     app.register_blueprint(auth.bp)
     app.register_blueprint(vehicles.bp)
@@ -488,6 +493,7 @@ def create_app(config_class=Config):
     app.register_blueprint(stations.bp)
     app.register_blueprint(recurring.bp)
     app.register_blueprint(homeassistant.bp)
+    csrf.exempt(homeassistant.bp)  # every route needs an API token, never the session
     app.register_blueprint(calendar.bp)
     app.register_blueprint(trips.bp)
     app.register_blueprint(charging.bp)
@@ -495,11 +501,37 @@ def create_app(config_class=Config):
     app.register_blueprint(allowance.bp)
     app.register_blueprint(search.bp)
     app.register_blueprint(tires.bp)
+    app.register_blueprint(oidc.bp)
+    app.register_blueprint(garages.bp)
+    app.register_blueprint(odometer.bp)
+
+    @app.context_processor
+    def garage_context():
+        from app.services.garage_access import selection
+        if current_user.is_authenticated:
+            value, available = selection(current_user)
+            return {"garage_selection": value, "available_garages": available}
+        return {"garage_selection": "all", "available_garages": []}
+    oidc.init_app(app)
 
     # Per-user permissions (#285) — refuse writes the account's role does not
     # cover, and expose can_write() to templates.
     from app.permissions import register_permission_hooks
     register_permission_hooks(app)
+
+    # Hosts an administrator signs in on may appear in password reset links.
+    from app.services.public_url import remember_admin_host
+    app.before_request(remember_admin_host)
+
+    @app.errorhandler(CSRFError)
+    def csrf_failed(error):
+        if request.path.startswith('/api/'):
+            return jsonify({
+                'success': False,
+                'error': 'Your session has expired. Reload the page and try again.',
+                'code': 'csrf_failed',
+            }), 400
+        return error
 
     # Fork additions (jjpmaia/may) — single hook; see app/fork and FORK.md.
     # Kept before add_security_headers so its after_request runs last.
@@ -574,8 +606,9 @@ def create_app(config_class=Config):
             db.session.add(admin)
             db.session.commit()
 
-    # Start background reminder scheduler (only in the main process, not reloader)
-    if not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
+    # Test apps process jobs explicitly; a scheduler per fixture leaks threads
+    # and races with database teardown. Keep the reloader guard for normal use.
+    if not app.testing and (not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true'):
         _start_reminder_scheduler(app)
 
     return app

@@ -200,6 +200,14 @@ class TestSave:
         db.session.commit()
         assert post(auth_client, base_payload(v)).status_code == 404
 
+    def test_rejects_no_fuel_vehicle(self, auth_client, test_user):
+        trailer = Vehicle(owner_id=test_user.id, name='Trailer', vehicle_type='trailer',
+                          fuel_type='none', is_active=True)
+        db.session.add(trailer)
+        db.session.commit()
+        assert post(auth_client, base_payload(trailer)).status_code == 400
+        assert FuelLog.query.filter_by(vehicle_id=trailer.id).count() == 0
+
     def test_rejects_cross_site(self, auth_client, car):
         assert post(auth_client, base_payload(car),
                     headers={'Origin': 'https://evil.example'}).status_code == 403
@@ -251,6 +259,24 @@ class TestStationChoice:
         body = post(auth_client, base_payload(car, station={'name': ' Bomba da aldeia '})).get_json()
         s = FuelStation.query.filter_by(name='Bomba da aldeia').one()
         assert body['station'] == 'Bomba da aldeia'
+        assert (s.latitude, s.longitude) == (40.19025, -8.48222)
+
+    def test_typed_name_leaves_another_accounts_station_alone(self, auth_client, car, admin_user):
+        # Upstream 0.54.3: only a station's owner or an administrator may change it.
+        s = FuelStation(user_id=admin_user.id, name='Bomba da aldeia')
+        db.session.add(s)
+        db.session.commit()
+        body = post(auth_client, base_payload(car, station={'name': 'Bomba da aldeia'})).get_json()
+        assert body['station'] == 'Bomba da aldeia'
+        db.session.refresh(s)
+        assert (s.latitude, s.longitude) == (None, None)
+
+    def test_typed_name_fills_own_station_location(self, auth_client, car, test_user):
+        s = FuelStation(user_id=test_user.id, name='Bomba da aldeia')
+        db.session.add(s)
+        db.session.commit()
+        post(auth_client, base_payload(car, station={'name': 'Bomba da aldeia'}))
+        db.session.refresh(s)
         assert (s.latitude, s.longitude) == (40.19025, -8.48222)
 
     def test_auto_matches_nearest_saved_station(self, auth_client, car, galp):

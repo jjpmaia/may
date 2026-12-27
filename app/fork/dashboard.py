@@ -131,12 +131,11 @@ def convert_dashboard(sender, template, context, **extra):
         if kind == 'expense':
             by_category[_category_label(cat)] = by_category.get(_category_label(cat), 0.0) + d
         if kind in monthly:
-            # Same buckets as upstream's get_monthly_spending, which compares
-            # a date column with a midnight datetime: in SQLite that puts a
-            # record dated on the 1st into the previous month. Mirror it so
-            # the correction lands in the bar the record is counted in.
+            # Same buckets as upstream's get_monthly_spending, which since
+            # #462 uses date bounds (start inclusive, end exclusive), so the
+            # correction lands in the bar the record is counted in.
             for i, (start, end) in enumerate(windows):
-                if start < day <= end:
+                if start <= day < end:
                     monthly[kind][i] += d
                     break
     info['converted_from'] = sorted(used)

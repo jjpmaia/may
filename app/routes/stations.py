@@ -1,5 +1,5 @@
 from datetime import datetime
-from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
+from flask import Blueprint, abort, render_template, redirect, url_for, flash, request, jsonify
 from flask_login import login_required, current_user
 from sqlalchemy import func
 from flask_babel import gettext as _
@@ -10,6 +10,19 @@ from app.services.uk_fuel_prices import UKFuelPriceService
 from app.fork.geo import parse_coordinates
 
 bp = Blueprint('stations', __name__, url_prefix='/stations')
+
+
+def _manage_station(station_id):
+    """Load a station the current account may change: its owner, or an admin.
+
+    Stations are listed for every account, so a route that acts on one by id has
+    to check ownership itself. Without this check any signed-in editor could
+    rename, favourite, delete or re-price another user's stations.
+    """
+    station = db.get_or_404(FuelStation, station_id)
+    if not station.can_be_managed_by(current_user):
+        abort(403)
+    return station
 
 
 @bp.route('/')
@@ -68,7 +81,7 @@ def new():
 @login_required
 def edit(station_id):
     """Edit a fuel station"""
-    station = db.get_or_404(FuelStation, station_id)
+    station = _manage_station(station_id)
 
     if request.method == 'POST':
         try:
@@ -99,7 +112,7 @@ def edit(station_id):
 @login_required
 def toggle_favorite(station_id):
     """Toggle favorite status"""
-    station = db.get_or_404(FuelStation, station_id)
+    station = _manage_station(station_id)
 
     station.is_favorite = not station.is_favorite
     db.session.commit()
@@ -111,7 +124,7 @@ def toggle_favorite(station_id):
 @login_required
 def delete(station_id):
     """Delete a fuel station"""
-    station = db.get_or_404(FuelStation, station_id)
+    station = _manage_station(station_id)
 
     name = station.name
     db.session.delete(station)
@@ -151,6 +164,13 @@ def price_history(station_id):
     ).limit(50).all()
 
     prices = price_records
+    # Station prices are public within the instance; linked fill-up volumes
+    # are personal vehicle data. Never traverse another user's log in Jinja.
+    visible_ids = [v.id for v in current_user.get_all_vehicles()]
+    linked_ids = [p.fuel_log_id for p in price_records if p.fuel_log_id]
+    visible_logs = {log.id: log for log in FuelLog.query.filter(
+        FuelLog.id.in_(linked_ids), FuelLog.vehicle_id.in_(visible_ids)
+    ).all()}
     prices_json = [
         {
             'date': p.date.isoformat() if p.date else None,
@@ -169,6 +189,7 @@ def price_history(station_id):
         'stations/prices.html',
         station=station,
         prices=prices,
+        visible_logs=visible_logs,
         prices_json=prices_json,
         uk_fuel_enabled=UKFuelPriceService.is_enabled(),
         stats=_station_fill_up_stats(station, period_from, period_to),
@@ -206,7 +227,17 @@ def _station_fill_up_stats(station, period_from=None, period_to=None):
 
     volume = sum(log.volume or 0 for log in logs)
     spent = sum(log.total_cost or 0 for log in logs)
+    by_fuel = {}
+    for log in logs:
+        # Keep grades in their station price series too (e.g. HVO100).
+        group = by_fuel.setdefault(log.price_fuel_type, {'volume': 0, 'spent': 0})
+        group['volume'] += log.volume or 0
+        group['spent'] += log.total_cost or 0
+    groups = [dict(fuel_type=fuel_type, **group,
+                   average_price=group['spent'] / group['volume'] if group['volume'] else None)
+              for fuel_type, group in sorted(by_fuel.items())]
     return {
+        'groups': groups,
         'count': len(logs),
         'volume': volume,
         'spent': spent,
@@ -246,12 +277,16 @@ def _flash_uk_refresh(stats):
 @bp.route('/uk-prices/refresh', methods=['POST'])
 @login_required
 def refresh_uk_prices():
-    """Pull live UK forecourt prices for every saved station"""
+    """Pull live UK forecourt prices for this account's stations, or all for an admin"""
     if not UKFuelPriceService.is_enabled():
         flash(_('UK fuel prices are not enabled. An admin can turn them on in Settings.'), 'error')
         return redirect(url_for('stations.index'))
 
-    stats = UKFuelPriceService.refresh_prices()
+    # Without a scope the service refreshes every station on the instance, so an
+    # editor would re-price other accounts' stations from this button.
+    stations = None if current_user.is_admin else FuelStation.query.filter_by(
+        user_id=current_user.id).all()
+    stats = UKFuelPriceService.refresh_prices(stations)
     _flash_uk_refresh(stats)
 
     return redirect(url_for('stations.index'))
@@ -261,7 +296,7 @@ def refresh_uk_prices():
 @login_required
 def refresh_station_uk_prices(station_id):
     """Pull live UK forecourt prices for a single station"""
-    station = db.get_or_404(FuelStation, station_id)
+    station = _manage_station(station_id)
 
     if not UKFuelPriceService.is_enabled():
         flash(_('UK fuel prices are not enabled. An admin can turn them on in Settings.'), 'error')

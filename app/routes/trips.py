@@ -1,3 +1,4 @@
+from app.services.garage_access import selected_vehicles
 from datetime import datetime
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
@@ -14,7 +15,7 @@ bp = Blueprint('trips', __name__, url_prefix='/trips')
 @login_required
 def index():
     """List all trips with filters"""
-    vehicles = current_user.get_all_vehicles()
+    vehicles = selected_vehicles(current_user)
     vehicle_ids = [v.id for v in vehicles]
 
     # Get filter parameters
@@ -70,7 +71,7 @@ def index():
 @login_required
 def new():
     """Create a new trip"""
-    vehicles = current_user.get_all_vehicles()
+    vehicles = current_user.get_writable_vehicles()
 
     if not vehicles:
         flash(_('Please add a vehicle first'), 'info')
@@ -151,7 +152,7 @@ def new():
 def edit(trip_id):
     """Edit an existing trip"""
     trip = db.get_or_404(Trip, trip_id)
-    vehicles = current_user.get_all_vehicles()
+    vehicles = current_user.get_writable_vehicles()
 
     if trip.vehicle not in vehicles:
         flash(_('Access denied'), 'error')
@@ -164,6 +165,14 @@ def edit(trip_id):
         except (ValueError, TypeError):
             flash(_('Fuel levels must be a percentage between 0 and 100.'), 'error')
             return redirect(url_for('trips.edit', trip_id=trip.id))
+
+        # Move a trip logged against the wrong vehicle (#460)
+        new_vehicle_id = request.form.get('vehicle_id', type=int)
+        if new_vehicle_id and new_vehicle_id != trip.vehicle_id:
+            new_vehicle = db.session.get(Vehicle, new_vehicle_id)
+            if new_vehicle in vehicles:
+                trip.vehicle_id = new_vehicle_id
+                trip.vehicle = new_vehicle
 
         date_str = request.form.get('date')
         trip.date = datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else trip.date

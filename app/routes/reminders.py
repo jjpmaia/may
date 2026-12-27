@@ -1,3 +1,4 @@
+from app.services.garage_access import selected_vehicles
 from datetime import datetime, date, timedelta
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
@@ -13,7 +14,7 @@ bp = Blueprint('reminders', __name__, url_prefix='/reminders')
 @login_required
 def index():
     """List all reminders for the user's vehicles"""
-    vehicles = current_user.get_all_vehicles()
+    vehicles = selected_vehicles(current_user)
     vehicle_ids = [v.id for v in vehicles]
 
     # Get filter parameters
@@ -58,7 +59,7 @@ def index():
 @login_required
 def new(vehicle_id=None):
     """Create a new reminder"""
-    vehicles = current_user.get_all_vehicles()
+    vehicles = current_user.get_writable_vehicles()
 
     if not vehicles:
         flash(_('Please add a vehicle first'), 'error')
@@ -121,7 +122,7 @@ def new(vehicle_id=None):
 def edit(reminder_id):
     """Edit an existing reminder"""
     reminder = db.get_or_404(Reminder, reminder_id)
-    vehicles = current_user.get_all_vehicles()
+    vehicles = current_user.get_writable_vehicles()
 
     if reminder.vehicle not in vehicles:
         flash(_('Access denied'), 'error')
@@ -167,6 +168,8 @@ def complete_reminder(reminder):
     # If recurring, create the next occurrence
     if reminder.recurrence != 'none':
         new_due_date = calculate_next_due_date(reminder.due_date, reminder.recurrence, reminder.recurrence_interval)
+        if new_due_date is None:
+            return _('Reminder marked as completed')
 
         # Guard against duplicates (#232): if the reminder was completed,
         # un-completed and completed again, a matching open next occurrence
@@ -275,11 +278,19 @@ def calculate_next_due_date(current_date, recurrence, interval=1):
 
     Accepts the current unit-based vocabulary (daily, weekly, monthly, yearly)
     and the legacy values (quarterly = 3 months, biannual = 6 months) so old
-    reminders keep working until they're edited.
+    reminders keep working until they're edited. Returns None when the next
+    date would fall after 9999-12-31.
     """
-    from dateutil.relativedelta import relativedelta
-
     step = max(int(interval or 1), 1)
+    try:
+        return _step_due_date(current_date, recurrence, step)
+    except (OverflowError, ValueError):
+        # Past the last date Python can represent (9999-12-31): no next date.
+        return None
+
+
+def _step_due_date(current_date, recurrence, step):
+    from dateutil.relativedelta import relativedelta
 
     if recurrence == 'daily':
         return current_date + relativedelta(days=step)

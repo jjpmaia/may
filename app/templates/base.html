@@ -36,6 +36,27 @@
     <meta name="theme-color" content="{{ PRIMARY_COLOR }}">
     <!-- CSRF Token for AJAX requests -->
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <script>
+    // Send the CSRF token with every same-origin fetch that changes something.
+    (function() {
+        const nativeFetch = window.fetch;
+        window.fetch = function(input, init) {
+            const request = input instanceof Request ? input : null;
+            const method = ((init && init.method) || (request && request.method) || 'GET').toUpperCase();
+            const url = new URL(request ? request.url : input, window.location.href);
+            if (['GET', 'HEAD', 'OPTIONS'].includes(method) || url.origin !== window.location.origin) {
+                return nativeFetch.call(window, input, init);
+            }
+            // Only the caller's own headers: the browser adds the multipart
+            // boundary itself.
+            const headers = new Headers((init && init.headers) || (request && request.headers) || {});
+            if (!headers.has('X-CSRFToken')) {
+                headers.set('X-CSRFToken', document.querySelector('meta[name="csrf-token"]').content);
+            }
+            return nativeFetch.call(window, input, Object.assign({}, init, { headers: headers }));
+        };
+    })();
+    </script>
     <!-- User date format preference for flatpickr -->
     <meta name="date-format" content="{{ current_user.date_format if current_user.is_authenticated and current_user.date_format else 'DD/MM/YYYY' }}">
     <!-- Active locale and derived calendar week start (0 = Sunday, 1 = Monday) -->
@@ -299,7 +320,7 @@
                                 {% endif %}
                             </a>
                         </div>
-                        <div class="hidden sm:ml-8 sm:flex sm:space-x-4">
+                        <div class="hidden lg:ml-8 lg:flex lg:space-x-4">
                             <a href="{{ url_for('main.dashboard') }}" class="inline-flex items-center px-3 py-2 text-sm font-medium {% if request.endpoint == 'main.dashboard' %}text-primary-600 border-b-2 border-primary-600{% else %}text-gray-500 dark:text-gray-400 dark:text-gray-300 hover:text-gray-700 dark:text-gray-300 dark:hover:text-white{% endif %}">
                                 {{ _('Dashboard') }}
                             </a>
@@ -383,7 +404,7 @@
                             {% endif %}
                         </div>
                     </div>
-                    <div class="hidden sm:ml-6 sm:flex sm:items-center space-x-2">
+                    <div class="hidden lg:ml-6 lg:flex lg:items-center space-x-2">
                         <!-- Quick Entry Button -->
                         {% if current_user.show_quick_entry %}
                         {% if can_write('fuel') %}
@@ -413,7 +434,7 @@
                             </svg>
                         </a>
                     </div>
-                    <div class="flex items-center gap-2 sm:hidden">
+                    <div class="flex items-center gap-2 lg:hidden">
                         {# Kept beside the menu button on phones, where the desktop shortcut is hidden (#415). #}
                         {% if current_user.show_quick_entry and can_write('fuel') %}
                         <a href="{{ url_for('fuel.quick') }}" data-mobile-quick-fuel class="inline-flex items-center gap-1 px-2.5 py-1.5 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md shadow-sm" title="{{ _('Quick Fuel Entry') }}" aria-label="{{ _('Quick Fuel Entry') }}">
@@ -433,7 +454,7 @@
                     </div>
                 </div>
             </div>
-            <div class="sm:hidden hidden" id="mobile-menu">
+            <div class="lg:hidden hidden" id="mobile-menu">
                 <div class="space-y-1 pb-3 pt-2">
                     <a href="{{ url_for('main.dashboard') }}" class="block px-4 py-2 text-base font-medium text-gray-500 dark:text-gray-400 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">{{ _('Dashboard') }}</a>
                     {% if current_user.show_menu_vehicles is not defined or current_user.show_menu_vehicles %}
@@ -504,6 +525,11 @@
                 {% endif %}
                 {% endwith %}
 
+                {% if garage_selection != 'all' and request.endpoint in ('main.dashboard', 'fuel.index', 'charging.index', 'expenses.index', 'trips.index', 'notes.index', 'recurring.index', 'maintenance.index', 'reminders.index', 'tires.index', 'documents.index', 'allowance.index') %}
+                <p class="mb-3 text-xs text-gray-500 dark:text-gray-400" data-testid="garage-scope">
+                    <a href="{{ url_for('vehicles.index') }}" class="hover:underline">{{ _('Garage') }}: {% if garage_selection == 'ungrouped' %}{{ _('Ungrouped vehicles') }}{% else %}{% for garage in available_garages if garage.id|string == garage_selection %}{{ garage.name }}{% endfor %}{% endif %} &rarr;</a>
+                </p>
+                {% endif %}
                 {% block content %}{% endblock %}
             </div>
         </main>

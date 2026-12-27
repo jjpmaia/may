@@ -2,9 +2,10 @@ import os
 import re
 import uuid
 import requests
-from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app, jsonify
+from flask import Blueprint, abort, render_template, redirect, url_for, flash, request, current_app, jsonify
 from flask_login import login_user, logout_user, login_required, current_user
 from flask_babel import gettext as _
+from markupsafe import escape
 from werkzeug.utils import secure_filename
 from app import db
 from app.models import User, AppSettings, USER_ROLES, USER_ROLE_DESCRIPTIONS, ROLE_EDITOR, ROLE_WRITE_SCOPES, TREAD_UNITS
@@ -12,7 +13,9 @@ from app.security import (
     get_safe_redirect_url, validate_password_strength,
     validate_webhook_url, admin_required
 )
+from app.routes.oidc import password_login_disabled
 from app.services.notifications import EMAIL_PROVIDERS, NotificationService
+from app.services.public_url import trusted_external_url
 from config import APP_VERSION, DISPLAY_VERSION, RELEASE_CHANNEL, GITHUB_REPO
 
 bp = Blueprint('auth', __name__, url_prefix='/auth')
@@ -22,6 +25,9 @@ bp = Blueprint('auth', __name__, url_prefix='/auth')
 def login():
     if current_user.is_authenticated:
         return redirect(get_start_page_url(current_user))
+
+    if request.method == 'POST' and password_login_disabled():
+        abort(403)
 
     if request.method == 'POST':
         username = request.form.get('username')
@@ -63,17 +69,29 @@ def forgot_password():
             token = user.generate_reset_token()
             db.session.commit()
 
-            reset_url = url_for('auth.reset_password', token=token, _external=True)
+            reset_url = trusted_external_url('auth.reset_password', token=token)
             branding = AppSettings.get_all_branding()
             app_name = branding.get('app_name', 'May')
 
-            body = f"You requested a password reset for your {app_name} account.\n\nClick the link below to reset your password:\n{reset_url}\n\nThis link expires in 1 hour.\n\nIf you did not request this, you can safely ignore this email."
+            if reset_url:
+                instructions = f"Click the link below to reset your password:\n{reset_url}"
+                html_instructions = f"""<p><a href="{escape(reset_url)}" style="display: inline-block; padding: 10px 20px; background-color: #0284c7; color: white; text-decoration: none; border-radius: 5px;">Reset Password</a></p>"""
+            else:
+                # The request came in on an address no administrator has used,
+                # so it may be forged. Send the path, never the address.
+                reset_path = url_for('auth.reset_password', token=token)
+                instructions = ("To reset your password, open the site in your browser as usual and "
+                                f"replace everything after its address with:\n{reset_path}")
+                html_instructions = f"""<p>To reset your password, open the site in your browser as usual and replace everything after its address with:</p>
+                <p><code>{escape(reset_path)}</code></p>"""
+
+            body = f"You requested a password reset for your {app_name} account.\n\n{instructions}\n\nThis link expires in 1 hour.\n\nIf you did not request this, you can safely ignore this email."
             html_body = f"""
             <html>
             <body style="font-family: Arial, sans-serif; padding: 20px;">
                 <h2 style="color: #0284c7;">Password Reset</h2>
-                <p>You requested a password reset for your {app_name} account.</p>
-                <p><a href="{reset_url}" style="display: inline-block; padding: 10px 20px; background-color: #0284c7; color: white; text-decoration: none; border-radius: 5px;">Reset Password</a></p>
+                <p>You requested a password reset for your {escape(app_name)} account.</p>
+                {html_instructions}
                 <p style="color: #6b7280; font-size: 12px;">This link expires in 1 hour. If you did not request this, you can safely ignore this email.</p>
             </body>
             </html>
@@ -149,7 +167,7 @@ def register():
         return redirect(url_for('main.dashboard'))
 
     # Check if registration is enabled
-    if AppSettings.get('registration_enabled', 'true') != 'true':
+    if AppSettings.get('registration_enabled', 'true') != 'true' or password_login_disabled():
         flash(_('New account registration is currently disabled.'), 'error')
         return redirect(url_for('auth.login'))
 
@@ -307,10 +325,13 @@ def settings():
     uk_fuel_settings = {}
     if current_user.is_admin:
         from app.services.uk_fuel_prices import SETTING_FEEDS, UKFuelPriceService
+        from app.services.fuel_finder import FuelFinderService
         uk_fuel_settings = {
             'enabled': UKFuelPriceService.is_enabled(),
             'feed_urls': AppSettings.get(SETTING_FEEDS, ''),
             'retailer_count': len(UKFuelPriceService.get_feeds()),
+            'fuel_finder_requested': FuelFinderService.requested(),
+            'fuel_finder_configured': FuelFinderService.configured(),
         }
 
     # Get registration setting
@@ -505,7 +526,8 @@ def uk_fuel_settings():
 
     enabled = request.form.get('uk_fuel_prices_enabled') == 'on'
     AppSettings.set(SETTING_ENABLED, 'true' if enabled else 'false')
-    AppSettings.set(SETTING_FEEDS, request.form.get('uk_fuel_feed_urls', '').strip())
+    if 'uk_fuel_feed_urls' in request.form:
+        AppSettings.set(SETTING_FEEDS, request.form['uk_fuel_feed_urls'].strip())
 
     flash(_('UK fuel price settings updated'), 'success')
     return redirect(url_for('auth.settings') + '#services-uk-fuel')
@@ -572,6 +594,10 @@ def toggle_admin(user_id):
 @admin_required
 def delete_user(user_id):
     user = db.get_or_404(User, user_id)
+    from app.models import Garage
+    if Garage.query.filter_by(owner_id=user.id).first():
+        flash(_('Transfer garage ownership before deleting this account.'), 'error')
+        return redirect(url_for('auth.users'))
     if user.id != current_user.id:
         db.session.delete(user)
         db.session.commit()
